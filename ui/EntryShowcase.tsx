@@ -1,7 +1,6 @@
 "use client";
 import Image from "next/image";
-import { Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { tr } from "@/lib/i18n";
 
 const ridge = {
@@ -27,11 +26,10 @@ function RouteIcon() {
   );
 }
 
-const screens = ["trail", "map", "journal"] as const;
+const overlays = ["map", "journal"] as const;
 
 export default function EntryShowcase() {
   const stage = useRef<HTMLElement>(null);
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const element = stage.current;
@@ -60,11 +58,11 @@ export default function EntryShowcase() {
         loaded = true;
         sync();
       } else {
-        element.dataset.fallback = missing.some((img) =>
-          img.classList.contains("showcase-photo"),
-        )
-          ? "devices"
-          : "cover";
+        if (!missing.some((img) => img.classList.contains("showcase-photo")))
+          element.dataset.fallback = "cover";
+        else if (!missing.some((img) => img.classList.contains("showcase-frame")))
+          element.dataset.fallback = "phone";
+        else element.dataset.fallback = "icon";
       }
     });
     return () => {
@@ -74,58 +72,55 @@ export default function EntryShowcase() {
     };
   }, []);
 
-  const control = tr(paused ? "Продолжить анимацию" : "Приостановить анимацию");
   return (
-    <figure className="entry-cover" ref={stage} data-paused={paused}>
+    <figure className="entry-cover" ref={stage}>
       <div
         className="showcase-art"
         role="img"
         aria-label={tr(
-          "Кадры приложения для походов в iPhone: маршрут, карта и итоги похода. Обложка и иконка с компасом.",
+          "Горная обложка превращается в иконку с компасом, затем в iPhone. На экране сменяются маршрут, карта и итоги похода.",
         )}
       >
-        <Image
-          {...ridge}
-          unoptimized
-          alt=""
-          className="showcase-photo"
-          loading="eager"
-        />
-        <div className="showcase-scrim" />
-        <div className="showcase-cover-crop" aria-hidden="true" />
-        <div className="showcase-tile" aria-hidden="true">
-          <RouteIcon />
-        </div>
-        <div className="showcase-devices" aria-hidden="true">
-          {screens.map((name) => (
-            <div className={"showcase-device device-" + name} key={name}>
+        <div className="showcase-shape" aria-hidden="true">
+          <Image
+            {...ridge}
+            unoptimized
+            alt=""
+            className="showcase-photo"
+            loading="eager"
+            fetchPriority="high"
+            draggable={false}
+          />
+          <div className="showcase-tile">
+            <RouteIcon />
+          </div>
+          <div className="showcase-handset">
+            <Image
+              unoptimized
+              src="/art/iphone-trail.webp"
+              className="showcase-frame"
+              width={782}
+              height={1600}
+              alt=""
+              loading="eager"
+              draggable={false}
+            />
+            {overlays.map((name) => (
               <Image
+                key={name}
                 unoptimized
-                src={"/art/iphone-" + name + ".webp"}
+                className={"showcase-screen screen-" + name}
+                src={"/art/screen-" + name + ".webp"}
                 width={782}
                 height={1600}
                 alt=""
                 loading="eager"
-                fetchPriority={name === "trail" ? "high" : "auto"}
                 draggable={false}
               />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
-      <button
-        type="button"
-        className="showcase-play"
-        aria-label={control}
-        title={control}
-        onClick={() => setPaused((v) => !v)}
-      >
-        {paused ? (
-          <Play size={16} aria-hidden="true" />
-        ) : (
-          <Pause size={16} aria-hidden="true" />
-        )}
-      </button>
     </figure>
   );
 }

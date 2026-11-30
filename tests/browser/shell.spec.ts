@@ -133,80 +133,59 @@ test("Вход, темы и язык при уменьшении движени�
   ).toHaveCount(0);
 });
 
-test("Три экрана iPhone, обложка и иконка непрерывно сменяют друг друга", async ({
+test("Обложка превращается в иконку и один iPhone, три экрана сменяются до возврата к обложке", async ({
   page,
 }) => {
   test.setTimeout(80000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/");
+  let releaseImage!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseImage = resolve;
+  });
+  await page.route("**/art/screen-map.webp", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
   const stage = page.locator(".entry-cover");
   const art = stage.getByRole("img");
+  const phone = art.locator(".showcase-handset");
+  await expect(art.locator(".showcase-photo")).toHaveCSS("opacity", "1");
+  await expect(art.locator(".showcase-tile")).toHaveCSS("opacity", "0");
+  await expect(phone).toHaveCSS("opacity", "0");
+  releaseImage();
   await expect(stage).toHaveAttribute("data-running", "true");
-  await expect(art.locator(".showcase-device img")).toHaveCount(3);
-  expect(
-    await art
-      .locator(".showcase-device img")
-      .evaluateAll((imgs) =>
-        imgs.every((img) => (img as HTMLImageElement).naturalWidth === 782),
-      ),
-  ).toBe(true);
+  await expect(phone).toHaveCount(1);
+  await expect(phone.locator(".showcase-frame")).toHaveCount(1);
+  await expect(phone.locator(".showcase-screen")).toHaveCount(2);
+  expect(await phone.locator("img").evaluateAll((imgs) =>
+    imgs.every((img) => (img as HTMLImageElement).naturalWidth === 782),
+  )).toBe(true);
 
-  const pause = stage.getByRole("button", { name: "Приостановить анимацию" });
-  await pause.focus();
-  await page.keyboard.press("Space");
-  await expect(stage).toHaveAttribute("data-paused", "true");
-  const isPaused = () =>
-    art.evaluate((el) =>
-      el
-        .getAnimations({ subtree: true })
-        .every((a) => a.playState === "paused"),
-    );
-  await expect.poll(isPaused).toBe(true);
-  await page.keyboard.press("Space");
-  await expect(stage).toHaveAttribute("data-paused", "false");
+  await expect(stage.locator("button, a, input, select, [tabindex]")).toHaveCount(0);
 
   const email = page.getByLabel("Электронная почта"),
     initial = await email.boundingBox();
   await email.fill("studio@example.invalid");
   const front = async () =>
     art.evaluate((el) => {
-      if (
-        Number(getComputedStyle(el.querySelector(".showcase-tile")!).opacity) >
-        0.99
-      )
-        return "icon";
-      if (
-        Number(
-          getComputedStyle(el.querySelector(".showcase-cover-crop")!).opacity,
-        ) > 0.99 &&
-        Number(getComputedStyle(el.querySelector(".showcase-scrim")!).opacity) <
-          0.01
-      )
+      const opacity = (selector: string) =>
+        Number(getComputedStyle(el.querySelector(selector)!).opacity);
+      if (opacity(".showcase-handset") === 1) {
+        if (opacity(".screen-journal") === 1) return "journal";
+        if (opacity(".screen-map") === 1) return "map";
+        if (opacity(".screen-map") === 0) return "trail";
+      }
+      if (opacity(".showcase-tile") === 1) return "icon";
+      if (opacity(".showcase-photo") === 1 && opacity(".showcase-tile") === 0)
         return "cover";
-      if (
-        Number(
-          getComputedStyle(el.querySelector(".showcase-devices")!).opacity,
-        ) < 0.99
-      )
-        return "";
-      const current = [...el.querySelectorAll(".showcase-device")].find(
-        (d) => getComputedStyle(d).zIndex === "3",
-      );
-      return current?.classList[1];
     });
   // Run the compositor timeline faster for two real wraps. No seeking between phases.
   await art.evaluate((el) =>
     el.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(3)),
   );
   for (let lap = 0; lap < 2; lap++) {
-    for (const phase of [
-      "device-trail",
-      "device-map",
-      "device-journal",
-      "cover",
-      "icon",
-      "device-trail",
-    ])
+    for (const phase of ["cover", "icon", "trail", "map", "journal", "cover"])
       await expect.poll(front, { intervals: [45] }).toBe(phase);
   }
   expect(
@@ -228,12 +207,14 @@ test("Три экрана iPhone, обложка и иконка непреры�
   for (const [w, h] of sizes) {
     await page.setViewportSize({ width: w, height: h });
     await stage.scrollIntoViewIfNeeded();
+    const stageBounds = (await stage.boundingBox())!;
+    let trailBounds: Awaited<ReturnType<typeof phone.boundingBox>> = null;
     for (const [name, t, phase] of [
-      ["preview", 0.1, "device-trail"],
-      ["map", 0.31, "device-map"],
-      ["journal", 0.54, "device-journal"],
-      ["cover", 0.75, "cover"],
-      ["icon", 0.89, "icon"],
+      ["cover", 0.07, "cover"],
+      ["icon", 0.28, "icon"],
+      ["preview", 0.50, "trail"],
+      ["map", 0.66, "map"],
+      ["journal", 0.82, "journal"],
     ] as const) {
       await art.evaluate((el, t) => {
         for (const animation of el.getAnimations({ subtree: true })) {
@@ -243,13 +224,19 @@ test("Три экрана iPhone, обложка и иконка непреры�
         }
       }, t);
       await expect.poll(front).toBe(phase);
-      const outer = (await stage.boundingBox())!;
-      for (const device of await art.locator(".showcase-device").all()) {
-        const box = (await device.boundingBox())!;
-        expect(box.x).toBeGreaterThanOrEqual(outer.x);
-        expect(box.y).toBeGreaterThanOrEqual(outer.y);
-        expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
-        expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height);
+      const bounds = (await phone.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(stageBounds.x);
+      expect(bounds.y).toBeGreaterThanOrEqual(stageBounds.y);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(stageBounds.x + stageBounds.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(stageBounds.y + stageBounds.height);
+      if (phase === "icon") expect(bounds.height).toBe(bounds.width);
+      if (phase === "trail") {
+        expect(bounds.height / bounds.width).toBeCloseTo(800 / 391, 3);
+        trailBounds = bounds;
+      }
+      if (phase === "map" || phase === "journal") {
+        expect(bounds).toEqual(trailBounds);
+        expect(await phone.locator(".screen-" + phase).boundingBox()).toEqual(bounds);
       }
       if (captures) {
         await mkdir(captures, { recursive: true });
@@ -276,12 +263,22 @@ test("Три экрана iPhone, обложка и иконка непреры�
     )
     .toBe(0);
   await expect(stage.getByRole("button")).toHaveCount(0);
-  await expect(art.locator(".device-trail")).toHaveCSS("z-index", "3");
+  await expect(art.locator(".showcase-photo")).toHaveCSS("opacity", "1");
+  await expect(phone).toHaveCSS("opacity", "0");
   await expect(art.locator(".showcase-tile")).toHaveCSS("opacity", "0");
-  await page.route("**/art/iphone-map.webp", (route) => route.abort());
+  await page.route("**/art/screen-map.webp", (route) => route.abort());
   await page.goto("/");
   await expect(stage).toHaveAttribute("data-fallback", "cover");
   await expect(stage.locator(".showcase-photo")).toBeVisible();
+  await expect(email).toBeEditable();
+  await page.route("**/art/atlas-ridge.webp", (route) => route.abort());
+  await page.goto("/");
+  await expect(stage).toHaveAttribute("data-fallback", "phone");
+  await expect(phone).toHaveCSS("opacity", "1");
+  await page.route("**/art/iphone-trail.webp", (route) => route.abort());
+  await page.goto("/");
+  await expect(stage).toHaveAttribute("data-fallback", "icon");
+  await expect(art.locator(".showcase-tile")).toHaveCSS("opacity", "1");
   await expect(email).toBeEditable();
 });
 

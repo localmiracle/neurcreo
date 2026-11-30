@@ -93,10 +93,8 @@ const en: Record<string, string> = {
   "Согласование версий": "Version approval",
   "Экспорт комплекта": "Export the listing",
   "Вход в студию": "Sign in to the studio",
-  "Кадры приложения для походов в iPhone: маршрут, карта и итоги похода. Обложка и иконка с компасом.":
-    "iPhone previews of a hiking app showing trail details, a map and a hike summary, followed by the cover and compass icon.",
-  "Приостановить анимацию": "Pause animation",
-  "Продолжить анимацию": "Resume animation",
+  "Горная обложка превращается в иконку с компасом, затем в iPhone. На экране сменяются маршрут, карта и итоги похода.":
+    "A mountain cover becomes a compass icon and then an iPhone. Its screen cycles through trail details, a map and a hike summary.",
   Библиотека: "Library",
   Обложка: "Feature graphic",
   "Язык интерфейса": "Interface language",

@@ -1,4 +1,4 @@
-// Regenerate the three illustrated listing screenshots with:
+// Regenerate the single device and its two aligned screen overlays with:
 // node scripts/render-entry-art.mjs /path/to/391x800-iphone-15-pro-frame.png
 // Free standard frame and usage terms: https://www.webmobilefirst.com/en/mockups/apple-iphone-15-pro-2023/
 import { readFile } from "node:fs/promises";
@@ -262,13 +262,20 @@ const screens = {
   map: mapPage(texture),
   journal: journal(texture),
 };
+const canvas = (content) => Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="782" height="1600" viewBox="0 0 391 800">${content}</svg>`,
+);
+const island = '<rect x="139" y="24" width="114" height="33" rx="16" fill="#080808"/>';
 for (const [name, content] of Object.entries(screens)) {
-  const display = `<svg xmlns="http://www.w3.org/2000/svg" width="782" height="1600" viewBox="0 0 391 800">
-    <defs><clipPath id="glass"><rect x="16" y="12" width="359" height="776" rx="52"/></clipPath></defs>
-    <g clip-path="url(#glass)"><svg x="16" y="12" width="359" height="776" viewBox="0 0 393 852" preserveAspectRatio="none" font-family="Helvetica Neue, Arial, sans-serif">${content}</svg>
-    <rect x="139" y="24" width="114" height="33" rx="16" fill="#080808"/></g></svg>`;
-  await sharp(Buffer.from(display))
-    .composite([{ input: bezel }])
-    .webp({ quality: 87, alphaQuality: 95 })
-    .toFile("public/art/iphone-" + name + ".webp");
+  const glass = `<defs><clipPath id="glass"><rect x="16" y="12" width="359" height="776" rx="52"/></clipPath></defs>
+    <g clip-path="url(#glass)"><svg x="16" y="12" width="359" height="776" viewBox="0 0 393 852" preserveAspectRatio="none" font-family="Helvetica Neue, Arial, sans-serif">${content}</svg></g>`;
+  const device = name === "trail";
+  const image = device
+    ? sharp(canvas(glass + island)).composite([{ input: bezel }])
+    : sharp(canvas(glass)).composite([
+        { input: bezel, blend: "dest-out" },
+        { input: canvas(island), blend: "dest-out" },
+      ]);
+  await image.webp({ quality: 87, alphaQuality: 95 })
+    .toFile(`public/art/${device ? "iphone" : "screen"}-${name}.webp`);
 }

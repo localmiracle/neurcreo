@@ -244,7 +244,7 @@ export default function WorkspaceShell({
           <a
             className="brand-home"
             href="#dashboard"
-            aria-label={tr("App Studio — обзор")}
+            aria-label={tr("NeurCreo App Studio — обзор")}
           >
             <Brand />
           </a>

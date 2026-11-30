@@ -309,6 +309,7 @@ export const labels: Record<string, string> = {
   "quality.assessed": "Проверены факты и локализация",
   "keywords.imported": "Импортированы ключевые фразы",
   "workspace.created": "Создано пространство",
+  "workspace.renamed": "Переименовано пространство",
   "brand.created": "Создан бренд",
   "brand.updated": "Изменён бренд",
   "app.created": "Создано приложение",

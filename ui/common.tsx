@@ -10,20 +10,19 @@ import {
 } from "lucide-react";
 import { tr } from "@/lib/i18n";
 import { label } from "@/lib/client";
-export function Mark() {
-  return (
-    <span className="mark" aria-hidden>
-      <svg viewBox="0 0 32 32" width="26" height="26" fill="currentColor">
-        <path d="M3 24 14.4 6h6.7L9.7 24H3Zm12.6-1.6 6.1-9.7L29 24H16.7Z" />
-      </svg>
-    </span>
-  );
-}
 export function Brand() {
   return (
-    <div className="wordmark">
-      <Mark />
-      <span translate="no">App Studio</span>
+    <div className="wordmark" translate="no">
+      <img
+        className="mark"
+        src="/neurcreo-mark.svg"
+        width={32}
+        height={32}
+        alt=""
+      />
+      <span className="wordmark-name">
+        NeurCreo <span>App Studio</span>
+      </span>
     </div>
   );
 }

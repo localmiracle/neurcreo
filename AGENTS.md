@@ -1,4 +1,4 @@
-# Работа в App Studio
+# Работа в NeurCreo App Studio
 
 Рабочие требования находятся в PRODUCT_REQUIREMENTS.md, текущая приёмка — в IMPLEMENTATION_STATUS.md. Основная ветка этой реализации — codex/app-studio. Тестовую базу и платные аккаунты отделяйте от рабочей среды.
 

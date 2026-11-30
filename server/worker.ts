@@ -20,7 +20,7 @@ async function loop() {
 }
 await expireLeases();
 const timer = setInterval(() => void expireLeases().catch(() => {}), 60000);
-console.log("App Studio worker ready");
+console.log("NeurCreo App Studio worker ready");
 await Promise.all(
   Array.from(
     {

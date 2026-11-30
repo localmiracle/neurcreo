@@ -57,6 +57,17 @@ test("Вход, темы и язык при уменьшении движени�
   test.setTimeout(100000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
+  await expect(page).toHaveTitle("NeurCreo App Studio — рабочее пространство");
+  await expect(page.locator(".entry-header .wordmark")).toHaveText(
+    "NeurCreo App Studio",
+  );
+  const icon = page.locator('link[rel="icon"][href*="/favicon.ico"]');
+  await expect(icon).toHaveCount(1);
+  const favicon = await page.request.get((await icon.getAttribute("href"))!);
+  expect(favicon.ok()).toBe(true);
+  expect((await favicon.body()).subarray(0, 6)).toEqual(
+    Buffer.from([0, 0, 1, 0, 6, 0]),
+  );
   await expect(
     page.getByRole("heading", { name: "Вход в студию" }),
   ).toBeVisible();
@@ -72,6 +83,13 @@ test("Вход, темы и язык при уменьшении движени�
       await page.getByRole("button", { name: "Сменить тему" }).click();
     for (const [w, h] of sizes) await checkViewport(page, "login", theme, w, h);
   }
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(320);
+  await expect(
+    page.getByRole("button", { name: "Сменить тему" }),
+  ).toBeInViewport();
   await expect(page.locator("figure").getByRole("button")).toHaveCount(0);
   await expect(page.locator(".entry")).toHaveCSS(
     "background-color",
@@ -361,6 +379,13 @@ test("Смена пространства, поиск, компактное ме
   await expect(
     page.getByRole("navigation").getByRole("link", { name: "Бренды" }),
   ).toHaveAttribute("aria-current", "page");
+  const home = page.getByRole("link", { name: "NeurCreo App Studio — обзор" });
+  await expect(home).toBeVisible();
+  await expect(home.locator(".wordmark-name")).toBeHidden();
+  await home.focus();
+  await expect(home).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#dashboard$/);
   await checkViewport(page, "compact", "dark", 1440, 900);
   await page.getByRole("button", { name: "Поиск", exact: true }).focus();
   await page.keyboard.press("Control+k");

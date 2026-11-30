@@ -1,6 +1,4 @@
 :root {
-  --mark-ink: #fff;
-  --mark-paper: #e34b24;
   --nav-current-bg: #fff;
   --nav-current-stroke: #dddde1;
   --nav-current-shadow: 0 1px 2px #0000000a;
@@ -23,19 +21,16 @@
   letter-spacing: -0.04em;
   white-space: nowrap;
 }
-.mark {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--mark-paper);
-  color: var(--mark-ink);
+.wordmark-name > span {
+  font-weight: 490;
+  color: var(--muted);
+  letter-spacing: -0.035em;
 }
-.mark svg {
-  width: 25px;
-  height: 25px;
+.mark {
+  display: block;
+  width: 32px;
+  height: 32px;
+  flex: none;
 }
 .shell-icon,
 .language-tool select {
@@ -428,11 +423,14 @@
 .drawer-head .mark {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
 }
 .desk-brand .wordmark,
 .drawer-head .wordmark {
-  font-size: 18px;
+  font-size: 17px;
+}
+.desk-brand .wordmark-name > span,
+.drawer-head .wordmark-name > span {
+  font-size: 14px;
 }
 .desk-commands {
   min-width: 0;
@@ -739,7 +737,7 @@
     .user-initial,
     .desk-nav h2
   ),
-.desk-compact .desk-brand .wordmark > span:last-child {
+.desk-compact .desk-brand .wordmark-name {
   display: none;
 }
 .desk-compact .desk-brand,
@@ -809,8 +807,23 @@
   .desk:not(.desk-compact) {
     --rail-width: 210px;
   }
+  .desk-brand {
+    padding-inline: 14px;
+  }
   .desk-commands {
     gap: 7px;
+  }
+}
+@media (max-width: 380px) {
+  .entry-header .wordmark-name {
+    display: grid;
+    font-size: 17px;
+    line-height: 1.05;
+  }
+  .entry-header .wordmark-name > span {
+    font-size: 12px;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
   }
 }
 @media (max-width: 820px) {

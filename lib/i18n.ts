@@ -6,10 +6,11 @@ export const uiLocale = (): UiLocale =>
     : "ru";
 const en: Record<string, string> = {
   "Вход в студию": "Sign in to the studio",
-  "Предпросмотр форматов": "Format preview",
-  "Формат превью": "Preview format",
-  "Оранжевая лента из складчатой бумаги на синем фоне":
-    "A sculpted ribbon of pleated orange paper on a blue background",
+  "Оранжевая палатка на заснеженном горном хребте":
+    "An orange tent on a snow-covered mountain ridge",
+  "Атлас маршрутов": "Trail Atlas",
+  "Пример обложки приложения": "Sample app artwork",
+  Библиотека: "Library",
   Обложка: "Feature graphic",
   "Язык интерфейса": "Interface language",
   "Сменить тему": "Switch theme",
@@ -45,6 +46,23 @@ const en: Record<string, string> = {
   "Совпадений нет. Попробуйте другое название.":
     "No matches. Try another name.",
   "Неверный email или пароль": "Incorrect email or password",
+  "За этот период нет материалов": "No assets in this period",
+  "График появится после сохранения креатива или метаданных.":
+    "Save a creative or metadata version to see it here.",
+  "Производство материалов по дням": "Asset production by day",
+  "Фоновые задания": "Background jobs",
+  Период: "Period",
+  дней: "days",
+  "Требует внимания": "Needs attention",
+  "Без локализаций": "Missing localizations",
+  "Устаревший профиль": "Outdated profile",
+  "Ошибки метаданных": "Metadata issues",
+  "Сбои заданий": "Failed jobs",
+  "Создать визуал": "Create an image",
+  "Подготовить метаданные": "Prepare metadata",
+  "Запустить пакет": "Start a batch",
+  Изображения: "Images",
+  "Тексты и локализации": "Copy and localization",
   Пространство: "Workspace",
   "Рабочее пространство": "Workspace",
   Производство: "Production",

@@ -5,11 +5,9 @@ import {
   ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
-  Boxes,
   CheckCheck,
   CircleDot,
   Clock3,
-  Image as ImageIcon,
   Layers3,
   Plus,
   ScanLine,
@@ -24,69 +22,113 @@ import {
   label,
   date,
 } from "@/lib/client";
+import { tr, uiLocale } from "@/lib/i18n";
 import { Badge, Empty, Head, Loading, Panel } from "./common";
 export function Trend({ data }: { data: Dash["trend"] }) {
-  const max = Math.max(4, ...data.flatMap((d) => [d.creative, d.metadata]));
-  const chart = (key: "creative" | "metadata") =>
+  if (data.every((day) => day.creative === 0 && day.metadata === 0))
+    return (
+      <div className="trend-empty">
+        <Activity size={20} aria-hidden />
+        <div>
+          <strong>{tr("За этот период нет материалов")}</strong>
+          <p>
+            {tr("График появится после сохранения креатива или метаданных.")}
+          </p>
+        </div>
+      </div>
+    );
+  const locale = uiLocale();
+  const numbers = new Intl.NumberFormat(locale);
+  const dates = new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  });
+  const step = Math.max(
+    1,
+    Math.ceil(
+      Math.max(...data.flatMap((day) => [day.creative, day.metadata])) / 4,
+    ),
+  );
+  const divisions = [4, 3, 2, 1, 0];
+  const ticks = Math.min(5, data.length);
+  const points = (field: "creative" | "metadata") =>
     data
-      .map((v, i) =>
-        [
-          40 + (i / (data.length - 1 || 1)) * 622,
-          139 - (119 * v[key]) / max,
-        ].join(","),
+      .map(
+        (day, i) =>
+          `${(100 * i) / Math.max(1, data.length - 1)},${100 - (25 * day[field]) / step}`,
       )
       .join(" ");
   return (
     <div className="trend">
       <div className="legend">
-        <span>
-          <i />
-          Креативы
-        </span>
-        <span>
-          <i />
-          Метаданные
-        </span>
-      </div>
-      <svg
-        viewBox="0 0 680 175"
-        role="img"
-        aria-label="Производство материалов по дням"
-      >
-        {[0, 1, 2, 3, 4].map((i) => (
-          <g key={i}>
-            <line x1="40" x2="663" y1={139 - i * 29.75} y2={139 - i * 29.75} />
-            <text x="24" y={143 - i * 29.75} textAnchor="end">
-              {Math.round((max * i) / 4)}
-            </text>
-          </g>
+        {(["creative", "metadata"] as const).map((field) => (
+          <span key={field}>
+            <i />
+            {tr(field === "creative" ? "Креативы" : "Метаданные")}{" "}
+            <b>
+              {numbers.format(data.reduce((sum, day) => sum + day[field], 0))}
+            </b>
+          </span>
         ))}
-        <polyline
-          points={chart("creative")}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="3"
-        />
-        <polyline
-          points={chart("metadata")}
-          fill="none"
-          stroke="#7292dc"
-          strokeDasharray="5 4"
-          strokeWidth="2"
-        />
-        {data
-          .filter((_, i) => i % Math.max(1, Math.ceil(data.length / 7)) === 0)
-          .map((d) => (
-            <text
-              key={d.day}
-              x={40 + (data.indexOf(d) / (data.length - 1 || 1)) * 622}
-              y="164"
-              textAnchor="middle"
-            >
-              {d.day.slice(8)}.{d.day.slice(5, 7)}
-            </text>
+      </div>
+      <div
+        className="trend-plot"
+        role="img"
+        aria-label={tr("Производство материалов по дням")}
+      >
+        <div className="trend-scale" aria-hidden>
+          {divisions.map((n) => (
+            <span key={n}>{numbers.format(step * n)}</span>
           ))}
-      </svg>
+        </div>
+        <div className="trend-lines">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+            {divisions.map((n) => (
+              <line
+                key={n}
+                x1="0"
+                x2="100"
+                y1={n * 25}
+                y2={n * 25}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <polyline
+              points={points("creative")}
+              fill="none"
+              stroke="var(--series-creative)"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+            />
+            <polyline
+              points={points("metadata")}
+              fill="none"
+              stroke="var(--series-meta)"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          <div className="trend-dates" aria-hidden>
+            {Array.from({ length: ticks }, (_, i) => {
+              const idx = Math.round(
+                (i * (data.length - 1)) / Math.max(1, ticks - 1),
+              );
+              return (
+                <span
+                  key={idx}
+                  style={{
+                    left: (100 * idx) / Math.max(1, data.length - 1) + "%",
+                  }}
+                >
+                  {dates.format(new Date(data[idx].day + "T00:00:00Z"))}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -97,10 +139,15 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
   const { stats, trend, activity, apps } = state.data;
   const canManage = ["administrator", "manager"].includes(ctx.me.user.role);
   return (
-    <>
+    <div className="overview">
       <Head
         title="Обзор производства"
-        desc="Приложения, материалы и состояние команды"
+        desc={new Intl.DateTimeFormat(uiLocale(), {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(new Date())}
       >
         {canManage && (
           <button
@@ -108,72 +155,58 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
             onClick={() => ctx.action(stats.brands ? "application" : "brand")}
           >
             <Plus size={16} />
-            {stats.brands ? "Создать приложение" : "Создать бренд"}
+            {tr(stats.brands ? "Создать приложение" : "Создать бренд")}
           </button>
         )}
       </Head>
-      <div className="kpis">
+      <div className="overview-metrics">
         {[
-          {
-            key: "apps",
-            title: "Приложения",
-            Icon: Smartphone,
-            detail: stats.brands + " брендов",
-            to: "applications",
-          },
-          {
-            key: "assets",
-            title: "Креативы",
-            Icon: ImageIcon,
-            detail: "В библиотеке ассетов",
-            to: "assets",
-          },
-          {
-            key: "pending",
-            title: "На согласовании",
-            Icon: ScanLine,
-            detail: "Версии на проверке",
-            to: "reviews",
-          },
-          {
-            key: "ready",
-            title: "Готовые комплекты",
-            Icon: Boxes,
-            detail: "Для экспорта",
-            to: "applications",
-          },
-        ].map(({ key, title, Icon, detail, to }, i) => (
-          <button className={"kpi kpi-" + i} key={key} onClick={() => nav(to)}>
-            <div>
-              <span className="kpi-icon">
-                <Icon size={17} />
-              </span>
-              <ArrowUpRight size={14} />
-            </div>
-            <span>{title}</span>
-            <strong>{stats[key] || 0}</strong>
-            <small>{detail}</small>
-          </button>
+          ["apps", "Приложения", "applications"],
+          ["assets", "Креативы", "assets"],
+          ["pending", "На согласовании", "reviews"],
+          ["ready", "Готовые комплекты", "applications"],
+        ].map(([key, title, to]) => (
+          <a href={"#" + to} key={key}>
+            <span>
+              {tr(title)}
+              <ArrowUpRight size={13} aria-hidden />
+            </span>
+            <strong>
+              {new Intl.NumberFormat(uiLocale()).format(stats[key] || 0)}
+            </strong>
+          </a>
         ))}
       </div>
       <div className="dash-grid">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Динамика производства</h2>
-            <select
-              aria-label="Период"
-              value={days}
-              onChange={(e) => setDays(+e.target.value)}
-            >
-              {[7, 14, 30, 90].map((v) => (
-                <option key={v} value={v}>
-                  {v} дней
-                </option>
-              ))}
-            </select>
-          </div>
-          <Trend data={trend} />
-        </section>
+        <Panel title="Последние приложения" action={() => nav("applications")}>
+          {apps.length ? (
+            apps.map((app) => (
+              <a
+                key={app.id}
+                className="app-row"
+                href={"#application/" + app.id}
+              >
+                <span className="tile">
+                  <Smartphone size={18} />
+                </span>
+                <div>
+                  <b>{app.name}</b>
+                  <small>{app.package}</small>
+                </div>
+                <Badge value={app.status} />
+              </a>
+            ))
+          ) : (
+            <Empty
+              title="Приложений пока нет"
+              text={
+                stats.brands
+                  ? "Добавьте приложение и укажите его функции."
+                  : "Создайте бренд, чтобы добавить первое приложение."
+              }
+            />
+          )}
+        </Panel>
         <Panel title="Производственный цикл">
           {[
             {
@@ -207,41 +240,29 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
               onClick={() => nav(to)}
             >
               <Icon size={16} />
-              <span>{name}</span>
+              <span>{tr(name)}</span>
               <b>{n || 0}</b>
               <ArrowRight size={14} />
             </button>
           ))}
         </Panel>
-        <Panel title="Последние приложения" action={() => nav("applications")}>
-          {apps.length ? (
-            apps.map((app) => (
-              <button
-                key={app.id}
-                className="app-row"
-                onClick={() => nav("application/" + app.id)}
-              >
-                <span className="tile">
-                  <Smartphone size={18} />
-                </span>
-                <div>
-                  <b>{app.name}</b>
-                  <small>{app.package}</small>
-                </div>
-                <Badge value={app.status} />
-              </button>
-            ))
-          ) : (
-            <Empty
-              title="Приложений пока нет"
-              text={
-                stats.brands
-                  ? "Добавьте приложение и укажите его функции."
-                  : "Создайте бренд, чтобы добавить первое приложение."
-              }
-            />
-          )}
-        </Panel>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>{tr("Динамика производства")}</h2>
+            <select
+              aria-label={tr("Период")}
+              value={days}
+              onChange={(e) => setDays(+e.target.value)}
+            >
+              {[7, 14, 30, 90].map((v) => (
+                <option key={v} value={v}>
+                  {v} {tr("дней")}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Trend data={trend} />
+        </section>
         <Panel title="Лента действий" action={() => nav("history")}>
           <div className="feed">
             {activity.slice(0, 4).map((e) => (
@@ -262,7 +283,7 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
         </Panel>
       </div>
       <section className="attention panel">
-        <h2>Требует внимания</h2>
+        <h2>{tr("Требует внимания")}</h2>
         {[
           ["Без локализаций", stats.missing, "applications"],
           ["Устаревший профиль", stats.stale, "assets"],
@@ -270,7 +291,7 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
           ["Сбои заданий", stats.failed, "automation"],
         ].map(([l, n, to]) => (
           <button key={l} onClick={() => nav(String(to))}>
-            {l}
+            {tr(String(l))}
             <b>{n || 0}</b>
           </button>
         ))}
@@ -299,13 +320,13 @@ export default function Dashboard({ ctx }: { ctx: Context }) {
           <button key={to} onClick={() => nav(to)}>
             <Icon size={20} />
             <span>
-              <b>{title}</b>
-              <small>{summary}</small>
+              <b>{tr(title)}</b>
+              <small>{tr(summary)}</small>
             </span>
             <ArrowUpRight size={15} />
           </button>
         ))}
       </div>
-    </>
+    </div>
   );
 }

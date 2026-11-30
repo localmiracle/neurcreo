@@ -5,9 +5,10 @@ import {
   Bell,
   BookOpen,
   Boxes,
-  ChevronDown,
   GalleryHorizontalEnd,
-  Layers3,
+  PanelsTopLeft,
+  ChevronRight,
+  ChevronsUpDown,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -19,37 +20,37 @@ import {
   ShieldCheck,
   Smartphone,
   TextCursorInput,
-  WandSparkles,
+  PenTool,
   Workflow,
   X,
 } from "lucide-react";
 import { type Me, label } from "@/lib/client";
 import { tr } from "@/lib/i18n";
-import { Brand, Mark } from "./common";
+import { Brand } from "./common";
 
 export const groups: {
   title: string;
   items: [string, typeof LayoutDashboard][];
 }[] = [
+  { title: "", items: [["dashboard", LayoutDashboard]] },
   {
-    title: "Пространство",
+    title: "Библиотека",
     items: [
-      ["dashboard", LayoutDashboard],
       ["applications", Smartphone],
       ["brands", Boxes],
+      ["assets", GalleryHorizontalEnd],
     ],
   },
   {
     title: "Студии",
     items: [
-      ["creative", WandSparkles],
+      ["creative", PenTool],
       ["aso", TextCursorInput],
     ],
   },
   {
     title: "Производство",
     items: [
-      ["assets", GalleryHorizontalEnd],
       ["quality", ScanLine],
       ["reviews", ShieldCheck],
       ["automation", Workflow],
@@ -93,6 +94,9 @@ export default function WorkspaceShell({
   const dialog = useRef<HTMLDialogElement>(null),
     menuTrigger = useRef<HTMLButtonElement>(null);
   const workspace = me.orgs.find((o) => o.id === me.user.org_id);
+  const groupTitle = groups.find((group) =>
+    group.items.some(([key]) => key === active),
+  )?.title;
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform)
     ? "⌘ K"
     : "Ctrl K";
@@ -115,10 +119,46 @@ export default function WorkspaceShell({
   function links(inDrawer: boolean) {
     return (
       <>
+        <label className="desk-org" title={workspace?.name}>
+          <span className="org-monogram" aria-hidden>
+            {workspace?.name.trim().slice(0, 1).toLocaleUpperCase()}
+          </span>
+          <span className="org-context">
+            <small>{tr("Пространство")}</small>
+            <span className="desk-org-name" aria-hidden>
+              {workspace?.name}
+            </span>
+          </span>
+          <ChevronsUpDown size={14} aria-hidden />
+          <select
+            aria-label={tr("Рабочее пространство")}
+            value={me.user.org_id}
+            disabled={switching}
+            onChange={async (e) => {
+              const id = e.target.value;
+              setSwitching(true);
+              try {
+                await switchOrg(id);
+              } finally {
+                setSwitching(false);
+              }
+            }}
+          >
+            {me.orgs.map((o) => (
+              <option value={o.id} key={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <nav className="desk-nav" aria-label={tr("Основная навигация")}>
           {groups.map((g) => (
-            <section key={g.title} aria-label={tr(g.title)}>
-              <h2>{tr(g.title)}</h2>
+            <section
+              key={g.title}
+              className={g.title ? "nav-section" : "nav-home"}
+              aria-label={g.title ? tr(g.title) : undefined}
+            >
+              {g.title && <h2>{tr(g.title)}</h2>}
               {g.items.map(([key, Icon]) => (
                 <a
                   key={key}
@@ -134,7 +174,13 @@ export default function WorkspaceShell({
                   <span className="nav-glyph">
                     <Icon size={17} strokeWidth={1.8} aria-hidden />
                   </span>
-                  <span className="nav-title">{label(key)}</span>
+                  <span className="nav-title">
+                    {label(key)}
+                    {key === "creative" && <small>{tr("Изображения")}</small>}
+                    {key === "aso" && (
+                      <small>{tr("Тексты и локализации")}</small>
+                    )}
+                  </span>
                   {key === "reviews" && pending > 0 && (
                     <span className="nav-count">{pending}</span>
                   )}
@@ -145,7 +191,13 @@ export default function WorkspaceShell({
         </nav>
         <div className="desk-user">
           <span className="user-initial" aria-hidden>
-            {me.user.name.trim().slice(0, 1).toLocaleUpperCase()}
+            {me.user.name
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part.slice(0, 1))
+              .join("")
+              .toLocaleUpperCase()}
           </span>
           <div>
             <strong title={me.user.name}>{me.user.name}</strong>
@@ -196,6 +248,8 @@ export default function WorkspaceShell({
           >
             <Brand />
           </a>
+        </div>
+        <div className="desk-commands">
           <button
             className="shell-icon compact-trigger"
             aria-controls="desk-sidebar"
@@ -213,39 +267,13 @@ export default function WorkspaceShell({
               <PanelLeftClose size={16} aria-hidden />
             )}
           </button>
-        </div>
-        <div className="desk-commands">
-          <label className="desk-org" title={workspace?.name}>
-            <Layers3 className="desk-org-icon" size={16} aria-hidden />
-            <Mark />
-            <span className="desk-org-name" aria-hidden>
-              {workspace?.name}
-            </span>
-            <ChevronDown size={13} aria-hidden />
-            <select
-              aria-label={tr("Рабочее пространство")}
-              value={me.user.org_id}
-              disabled={switching}
-              onChange={async (e) => {
-                const id = e.target.value;
-                setSwitching(true);
-                try {
-                  await switchOrg(id);
-                } finally {
-                  setSwitching(false);
-                }
-              }}
-            >
-              {me.orgs.map((o) => (
-                <option value={o.id} key={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <div className="desk-location">
-            <span aria-hidden>/</span>
-            {label(active)}
+            <PanelsTopLeft className="location-symbol" size={15} aria-hidden />
+            <span className="location-name">
+              {groupTitle ? tr(groupTitle) : workspace?.name}
+            </span>
+            <ChevronRight size={13} aria-hidden />
+            <strong>{label(active)}</strong>
           </div>
           <button
             className="desk-search"

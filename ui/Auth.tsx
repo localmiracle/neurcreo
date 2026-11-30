@@ -1,89 +1,11 @@
 "use client";
 import { useState, type FormEvent, type ReactNode } from "react";
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Frame,
-  PanelTop,
-  RectangleVertical,
-  Square,
-} from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
 import { api } from "@/lib/client";
 import { tr } from "@/lib/i18n";
 import { Brand, Field } from "./common";
 
-const formats = [
-  { id: "cover", title: "Обложка", width: 1024, height: 500, Icon: PanelTop },
-  { id: "icon", title: "Иконка", width: 512, height: 512, Icon: Square },
-  {
-    id: "screen",
-    title: "Скриншот",
-    width: 1080,
-    height: 1920,
-    Icon: RectangleVertical,
-  },
-] as const;
-
-function FormatPreview() {
-  const [selected, setSelected] = useState<(typeof formats)[number]>(
-    formats[0],
-  );
-  return (
-    <figure className="format-proof" aria-label={tr("Предпросмотр форматов")}>
-      <div className="proof-top">
-        <span>
-          <Frame size={15} aria-hidden />
-          {tr("Предпросмотр форматов")}
-        </span>
-        <span translate="no">Google Play</span>
-      </div>
-      <div className="proof-stage">
-        <Image
-          src="/art/fold-study.webp"
-          width={1536}
-          height={1024}
-          sizes="(max-width: 760px) 100vw, (max-width: 1800px) 54vw, 1050px"
-          loading="eager"
-          fetchPriority="high"
-          alt={tr("Оранжевая лента из складчатой бумаги на синем фоне")}
-        />
-        <div className={"proof-crop crop-" + selected.id} aria-hidden>
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
-      </div>
-      <figcaption className="proof-caption">
-        <div className="proof-name">
-          <h2 lang="en">Fold Study</h2>
-          <span aria-live="polite">
-            {selected.width} × {selected.height} px
-          </span>
-        </div>
-        <div
-          className="proof-choices"
-          role="group"
-          aria-label={tr("Формат превью")}
-        >
-          {formats.map((f) => (
-            <button
-              type="button"
-              key={f.id}
-              aria-pressed={f.id === selected.id}
-              onClick={() => setSelected(f)}
-            >
-              <f.Icon size={15} aria-hidden />
-              {tr(f.title)}
-            </button>
-          ))}
-        </div>
-      </figcaption>
-    </figure>
-  );
-}
 export default function Auth({
   done,
   appearance,
@@ -124,12 +46,12 @@ export default function Auth({
       : "Создать пространство"
     : "Вход в студию";
   return (
-    <div className="entry">
+    <main className="entry">
       <header className="entry-header">
         <Brand />
         {appearance}
       </header>
-      <main className="entry-main">
+      <div className="entry-main">
         <section className="entry-form" aria-labelledby="entry-title">
           <h1 id="entry-title">{tr(heading)}</h1>
           <p>
@@ -222,8 +144,22 @@ export default function Auth({
             </button>
           </div>
         </section>
-        <FormatPreview />
-      </main>
-    </div>
+      </div>
+      <figure className="entry-cover">
+        <Image
+          src="/art/atlas-ridge.webp"
+          alt={tr("Оранжевая палатка на заснеженном горном хребте")}
+          width={1122}
+          height={1402}
+          sizes="(max-width: 740px) 100vw, 55vw"
+          loading="eager"
+          fetchPriority="high"
+        />
+        <figcaption>
+          <strong>{tr("Атлас маршрутов")}</strong>
+          <span>{tr("Пример обложки приложения")}</span>
+        </figcaption>
+      </figure>
+    </main>
   );
 }

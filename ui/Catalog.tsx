@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import AsoPortfolio from "./AsoPortfolio";
+import AsoKnowledge from "./AsoKnowledge";
+import { useEffect, useState } from "react";
 import {
   Plus,
   Search,
@@ -71,15 +73,22 @@ export default function Catalog({
       ctx.notify("Не удалось восстановить вид");
     }
   }
-  const path =
-    (
-      {
-        assets: "materials",
-        versions: "materials",
-        reviews: "materials",
-        quality: "materials",
-      } as Record<string, string>
-    )[type] || type;
+  const qualityHome = type === "quality" && !app && !brand;
+  const analyze =
+    type === "applications"
+      ? !grid && extra.view !== "registry"
+      : qualityHome && extra.view !== "versions";
+  const path = analyze
+    ? "aso-applications"
+    : (
+        {
+          assets: "materials",
+          versions: "materials",
+          reviews: "materials",
+          quality: "materials",
+        } as Record<string, string>
+      )[type] || type;
+  const [poll, setPoll] = useState(0);
   const state = useLoad<Page>(
       query(path, {
         ...extra,
@@ -91,12 +100,25 @@ export default function Catalog({
         brand: brandFilter,
         page,
       }),
-      ctx.revision,
+      ctx.revision + poll,
     ),
     brands = useLoad<Page>(
-      type === "applications" ? "brands?size=100" : null,
+      type === "applications" || analyze ? "brands?size=100" : null,
       ctx.revision,
     );
+  const hasActive =
+    analyze &&
+    state.data?.items.some(
+      (r) =>
+        r.generation || ["queued", "running"].includes(r.latest_nlp_task || ""),
+    );
+  useEffect(() => {
+    if (!hasActive) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") setPoll((n) => n + 1);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [hasActive]);
   const manage = ["administrator", "manager"].includes(ctx.me.user.role),
     visual = ["administrator", "manager", "designer", "operator"].includes(
       ctx.me.user.role,
@@ -190,13 +212,74 @@ export default function Catalog({
           )}
         </Head>
       )}
+      {type === "knowledge" && (
+        <>
+          <AsoKnowledge />
+          <h2 className="subhead">Документы команды</h2>
+        </>
+      )}
+      {qualityHome && (
+        <div className="view-switch" aria-label="Область проверок">
+          {[
+            ["analysis", "По приложениям"],
+            ["versions", "По версиям"],
+          ].map(([v, name]) => (
+            <button
+              key={v}
+              aria-pressed={(analyze ? "analysis" : "versions") === v}
+              onClick={() => {
+                setStatus("");
+                setSelected([]);
+                setPage(1);
+                setExtra({ view: v });
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {type === "applications" && (
+        <div className="view-switch" aria-label="Представление каталога">
+          <button
+            aria-pressed={analyze}
+            onClick={() => {
+              setGrid(false);
+              setExtra({ ...extra, view: "analysis" });
+              setPage(1);
+            }}
+          >
+            Анализ текстов
+          </button>
+          <button
+            aria-pressed={!analyze && !grid}
+            onClick={() => {
+              setGrid(false);
+              setExtra({ ...extra, view: "registry" });
+              setPage(1);
+            }}
+          >
+            Реестр
+          </button>
+          <button aria-pressed={grid} onClick={() => setGrid(true)}>
+            Карточки
+          </button>
+        </div>
+      )}
       <section className="panel">
         <div className="toolbar">
           <div className="searchbox">
             <Search size={15} />
             <input
               aria-label="Поиск по разделу"
-              placeholder="Поиск в разделе"
+              placeholder={
+                type === "applications"
+                  ? "Название, пакет или бренд…"
+                  : "Поиск в разделе…"
+              }
+              type="search"
+              name="q"
+              autoComplete="off"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -219,7 +302,7 @@ export default function Catalog({
                 <option value="">
                   {type === "reviews" ? "На согласовании" : "Все статусы"}
                 </option>
-                {(type === "applications"
+                {(type === "applications" || analyze
                   ? ["active", "preparation", "archived"]
                   : [
                       "draft",
@@ -237,7 +320,22 @@ export default function Catalog({
               </select>
             </label>
           )}
-          {type === "applications" && (
+          {analyze && (
+            <select
+              aria-label="Состояние анализа"
+              value={extra.analysis || ""}
+              onChange={(e) => {
+                setExtra({ ...extra, analysis: e.target.value });
+                setPage(1);
+              }}
+            >
+              <option value="">Все тексты</option>
+              <option value="issues">Есть замечания</option>
+              <option value="missing">Без метаданных</option>
+              <option value="without-nlp">Без отчёта NLP</option>
+            </select>
+          )}
+          {(type === "applications" || analyze) && (
             <details className="filter-extra">
               <summary>Ещё фильтры</summary>
               <div className="two">
@@ -312,22 +410,24 @@ export default function Catalog({
               >
                 <Filter size={14} />
               </button>
-              <div className="seg">
-                <button
-                  aria-label="Таблица"
-                  className={!grid ? "on" : ""}
-                  onClick={() => setGrid(false)}
-                >
-                  <List size={15} />
-                </button>
-                <button
-                  aria-label="Карточки"
-                  className={grid ? "on" : ""}
-                  onClick={() => setGrid(true)}
-                >
-                  <Grid2X2 size={15} />
-                </button>
-              </div>
+              {type !== "applications" && (
+                <div className="seg">
+                  <button
+                    aria-label="Таблица"
+                    className={!grid ? "on" : ""}
+                    onClick={() => setGrid(false)}
+                  >
+                    <List size={15} />
+                  </button>
+                  <button
+                    aria-label="Карточки"
+                    className={grid ? "on" : ""}
+                    onClick={() => setGrid(true)}
+                  >
+                    <Grid2X2 size={15} />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -350,7 +450,10 @@ export default function Catalog({
         ) : !rows.length ? (
           <Empty
             title={
-              search || status
+              search ||
+              status ||
+              brandFilter ||
+              Object.entries(extra).some(([k, v]) => k !== "view" && !!v)
                 ? "Совпадений нет"
                 : type === "reviews"
                   ? "Очередь согласования пуста"
@@ -363,6 +466,20 @@ export default function Catalog({
                   ? "Отчёт появится после сохранения метаданных."
                   : undefined
             }
+          />
+        ) : analyze ? (
+          <AsoPortfolio
+            key={JSON.stringify([
+              brandFilter,
+              status,
+              search,
+              page,
+              extra,
+              rows.map((r) => r.id),
+            ])}
+            rows={rows}
+            ctx={ctx}
+            locale={extra.locale}
           />
         ) : grid ? (
           <div className="cards">

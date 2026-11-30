@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import {
   Asterisk,
   Layers3,
@@ -142,17 +142,24 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
+    const trigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     el?.showModal();
     return () => {
       el?.close();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className={"modal " + (wide ? "wide" : "")}
       onCancel={close}
       onClick={(e) => {
@@ -161,7 +168,7 @@ export function Modal({
     >
       <div className="modal-inner">
         <div className="modal-head">
-          <h2>{tr(title)}</h2>
+          <h2 id={titleId}>{tr(title)}</h2>
           <button className="icon" onClick={close} aria-label="Закрыть">
             <X size={18} />
           </button>

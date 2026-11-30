@@ -21,6 +21,8 @@ export default function Generation({
   ctx,
   close,
   preset,
+  initialSelection,
+  selectedRows,
   embedded = false,
 }: {
   type: string;
@@ -29,9 +31,12 @@ export default function Generation({
   ctx: Context;
   close: () => void;
   preset?: Entity;
+  initialSelection?: { apps: string[]; types: string[]; locales?: string[] };
+  selectedRows?: Entity[];
   embedded?: boolean;
 }) {
-  const initial = preset?.settings;
+  const initial: Record<string, unknown> | undefined =
+    initialSelection || preset?.settings;
   const [mask, setMask] = useState("");
   const [ids, setIds] = useState<string[]>(
       (initial?.apps as string[]) ||
@@ -79,7 +84,15 @@ export default function Generation({
     "applications?size=100&page=" + page + "&q=" + encodeURIComponent(search),
     ctx.revision,
   );
-  const single = app || apps.data?.items.find((v) => v.id === ids[0]);
+  const [remembered, setRemembered] = useState<Entity[]>(selectedRows || []);
+  const pageApps = apps.data?.items || [];
+  const options = [
+    ...remembered.filter(
+      (r) => ids.includes(r.id) && !pageApps.some((p) => p.id === r.id),
+    ),
+    ...pageApps,
+  ];
+  const single = app || options.find((v) => v.id === ids[0]);
   const refs = useLoad<Page>(
     single && ids.length === 1
       ? "materials?kind=reference&brand=" + single.brand_id + "&size=100"
@@ -123,7 +136,7 @@ export default function Generation({
           v +
           (["metadata", "quality", "nlp"].includes(k)
             ? locList.length ||
-              apps.data?.items.find((r) => r.id === id)?.locales.length ||
+              options.find((r) => r.id === id)?.locales.length ||
               1
             : 1) *
             (["quality", "nlp", "reference-analysis"].includes(k) ? 1 : count),
@@ -221,12 +234,17 @@ export default function Generation({
                 value={batch ? ids : ids[0] || ""}
                 required
                 onChange={(e) => {
-                  setIds([...e.target.selectedOptions].map((o) => o.value));
+                  const chosen = [...e.target.selectedOptions].map(
+                    (o) => o.value,
+                  );
+                  setIds(chosen);
+                  if (batch)
+                    setRemembered(options.filter((r) => chosen.includes(r.id)));
                   setRefids([]);
                 }}
               >
                 {!batch && <option value="">Выберите приложение</option>}
-                {apps.data?.items.map((r) => (
+                {options.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name} · {r.brand}
                   </option>
@@ -236,7 +254,9 @@ export default function Generation({
             {(apps.data?.more || page > 1 || search) && (
               <div className="actions">
                 <input
-                  placeholder="Найти приложение"
+                  name="app-search"
+                  aria-label="Поиск приложений пакета"
+                  placeholder="Найти приложение…"
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);

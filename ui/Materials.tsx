@@ -1,5 +1,6 @@
 "use client";
 import CreativeWorkbench from "./CreativeWorkbench";
+import { percent } from "@/lib/aso-display";
 import NlpReport from "./NlpReport";
 import { useState, type FormEvent, useRef } from "react";
 import {
@@ -27,6 +28,26 @@ import { Modal, Field, Empty, Loading, Badge, Panel, Head } from "./common";
 import { SelectEntity } from "./Forms";
 import Generation from "./Generation";
 const string = (v: unknown) => String(v ?? "");
+function MatchedListing({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const result = useLoad<Detail>(open ? "detail?id=" + id : null);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Текст для сравнения</summary>
+      {open &&
+        (result.data ? (
+          <>
+            <small>
+              {result.data.app} · {result.data.locale} · v{result.data.version}
+            </small>
+            <p className="preserve">{string(result.data.payload.full)}</p>
+          </>
+        ) : (
+          <Loading error={result.error} />
+        ))}
+    </details>
+  );
+}
 export function QualityPanel({ q }: { q: Quality }) {
   return (
     <div className="quality">
@@ -46,40 +67,103 @@ export function QualityPanel({ q }: { q: Quality }) {
           {i}
         </p>
       ))}
-      {q.components?.map((c) => (
-        <div className="quality-row" key={c.key}>
-          <div>
-            <b>{label(c.key)}</b>
-            <small>{c.reason}</small>
+      <details className="report-block">
+        <summary>Состав оценки</summary>
+        {q.components?.map((c) => (
+          <div className="quality-row" key={c.key}>
+            <div>
+              <b>{label(c.key)}</b>
+              <small>{c.reason}</small>
+            </div>
+            <strong>
+              {c.points ?? "—"} / {c.weight}
+            </strong>
           </div>
-          <strong>
-            {c.points ?? "—"} / {c.weight}
-          </strong>
-        </div>
-      ))}
-      {q.keywords?.length > 0 && (
-        <details>
-          <summary>Ключи и плотность</summary>
-          {q.keywords.map((k) => (
-            <p key={k.keyword}>
-              {k.keyword} · {k.hits} · {k.density}%
-            </p>
-          ))}
-        </details>
-      )}
-      <details>
-        <summary>Совпадения по триграммам</summary>
-        {q.matches?.length ? (
-          q.matches.map((m) => (
-            <p key={m.id}>
-              {m.name} · {m.exact ? "Точное совпадение" : m.jaccard.toFixed(2)}
-              <br />
-              {m.fragments.join(" / ")}
-            </p>
-          ))
-        ) : (
-          <p>Совпадающие фрагменты не найдены.</p>
+        ))}
+      </details>
+      <details className="report-block" open>
+        <summary>Ключи и плотность</summary>
+        {q.brandTerm && (
+          <p className="brand-count">
+            <strong>{q.brandTerm.keyword}</strong> · упоминаний бренда в полном
+            описании: {q.brandTerm.hits} ({percent(q.brandTerm.density)})
+          </p>
         )}
+        {q.keywords?.length ? (
+          <>
+            <p className="report-note">
+              Вхождения по полям. Плотность — доля слов полного описания,
+              занятых фразой.
+              {q.fullWords !== undefined &&
+                " Слов в описании — " + q.fullWords + "."}
+            </p>
+            <div className="table-scroll">
+              <table
+                className="metric-table term-metrics"
+                aria-label="Плотность ключевых фраз"
+              >
+                <thead>
+                  <tr>
+                    {[
+                      "Фраза",
+                      "Название",
+                      "Краткое",
+                      "Полное",
+                      "Плотность",
+                    ].map((h) => (
+                      <th scope="col" key={h}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {q.keywords.map((k, i) => (
+                    <tr key={i}>
+                      <th scope="row">{k.keyword}</th>
+                      <td data-field="Название">{k.titleHits ?? "—"}</td>
+                      <td data-field="Краткое">{k.shortHits ?? "—"}</td>
+                      <td data-field="Полное">{k.hits}</td>
+                      <td data-field="Плотность">{percent(k.density)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <p className="report-note">
+            В этой версии нет целевых фраз для подсчёта.
+          </p>
+        )}
+      </details>
+      <details className="report-block" open>
+        <summary>Сходство текстов</summary>
+        <p className="report-note">
+          {q.scopeLimited
+            ? "Показаны доступные совпадения."
+            : q.corpus
+              ? "Сравнение с текстами этой локали · " + q.corpus
+              : "Корпус для сравнения в этой локали пуст."}
+        </p>
+        {q.matches?.length
+          ? q.matches.map((m) => (
+              <div className="match-result" key={m.id}>
+                <strong>{m.name}</strong>
+                <span>
+                  {m.exact
+                    ? "Точный дубль после нормализации"
+                    : "Сходство по триграммам · " + percent(m.jaccard * 100)}
+                </span>
+                <small>{m.fragments.join(" · ")}</small>
+                <MatchedListing id={m.id} />
+              </div>
+            ))
+          : !!q.corpus && (
+              <p className="report-note">
+                Совпадающие фрагменты не найдены среди доступных результатов.
+              </p>
+            )}
       </details>
       {q.intent && (
         <details open>
@@ -98,7 +182,13 @@ export function QualityPanel({ q }: { q: Quality }) {
           ))}
         </details>
       )}
-      {q.nlp && <NlpReport report={q.nlp} />}
+      {q.nlp ? (
+        <NlpReport report={q.nlp} keywords={q.keywords || []} />
+      ) : (
+        <p className="report-note">
+          Для этой версии ещё нет отчёта Google NLP.
+        </p>
+      )}
     </div>
   );
 }
@@ -285,17 +375,18 @@ export function MaterialDetail({
             <div className="actions">
               <Badge value={m.status} />
               <span className="muted">
-                v{m.version} · {label(m.kind)} ·{" "}
+                {m.app && m.app + " · "}v{m.version} · {label(m.kind)} ·{" "}
                 {m.locale || date(m.created_at)}
               </span>
             </div>
             {m.kind === "metadata" ? (
               <>
-                <div className="listing-preview">
+                <details className="listing-preview">
+                  <summary>Текст листинга</summary>
                   <b>{string(m.payload.title)}</b>
                   <p>{string(m.payload.short)}</p>
                   <p className="preserve">{string(m.payload.full)}</p>
-                </div>
+                </details>
                 <QualityPanel q={m.quality} />
                 {m.status !== "approved" &&
                   ["administrator", "manager", "aso"].includes(

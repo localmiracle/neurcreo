@@ -290,6 +290,16 @@ export default function Studio() {
     );
   return (
     <div className="shell">
+      <a
+        className="skip-link"
+        href="#workspace-content"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("workspace-content")?.focus();
+        }}
+      >
+        К содержимому
+      </a>
       {mobile && (
         <button
           className="scrim"
@@ -297,7 +307,10 @@ export default function Studio() {
           onClick={() => setMobile(false)}
         />
       )}
-      <aside className={"sidebar " + (mobile ? "visible" : "")}>
+      <aside
+        id="studio-sidebar"
+        className={"sidebar " + (mobile ? "visible" : "")}
+      >
         <div className="side-brand">
           <Brand />
         </div>
@@ -387,6 +400,8 @@ export default function Studio() {
           <button
             className="icon mobile-toggle"
             aria-label="Меню"
+            aria-controls="studio-sidebar"
+            aria-expanded={mobile}
             onClick={() => setMobile(true)}
           >
             <Menu size={19} />
@@ -399,6 +414,7 @@ export default function Studio() {
           </div>
           <button
             className="global-search"
+            aria-label={tr("Поиск")}
             onClick={() => setModal({ mode: "search" })}
           >
             <Search size={14} />
@@ -437,7 +453,12 @@ export default function Studio() {
             <Bell size={17} />
           </button>
         </header>
-        <div className="content" key={me.user.org_id}>
+        <div
+          className="content"
+          tabIndex={-1}
+          id="workspace-content"
+          key={me.user.org_id}
+        >
           {current}
         </div>
         <footer className="studio-foot">

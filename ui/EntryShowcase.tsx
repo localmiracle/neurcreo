@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { tr } from "@/lib/i18n";
 
@@ -26,112 +27,105 @@ function RouteIcon() {
   );
 }
 
-// Contour lines and waypoints remain legible as the portrait preview scales.
-function RouteMap() {
-  return (
-    <svg
-      className="showcase-map"
-      viewBox="0 0 300 220"
-      preserveAspectRatio="xMidYMid slice"
-      aria-hidden
-    >
-      <rect width="300" height="220" fill="#eee9dc" />
-      <g fill="none" stroke="#cbc4b1" strokeWidth="1.4">
-        <path d="M-17 77C12 13 52 74 91 34S150-3 165-22M-16 93C22 22 56 86 102 45S155 12 183-22M-15 109C31 36 66 95 112 58S169 21 199-20M-13 126C34 51 71 111 125 70S182 32 214-22M-12 143C44 62 80 127 136 83S197 41 229-22M-10 161C48 78 87 137 149 97S210 55 246-19" />
-        <path d="M38 235C76 184 118 222 155 176S186 117 231 117 272 79 314 85M54 236C87 198 129 231 168 188S200 131 241 130 284 91 315 98M77 236C111 210 142 239 181 201S213 144 251 144 293 107 315 111M111 238C145 222 155 246 195 216S225 159 264 156 302 119 315 126M156 239C182 232 195 235 209 223S243 170 277 170 308 148 317 146" />
-      </g>
-      <path
-        d="M3 225C34 188 51 189 61 164S97 142 93 123 111 100 129 89 132 62 161 52 179 26 192-9"
-        fill="none"
-        stroke="#a0bbc0"
-        strokeWidth="3"
-      />
-      <path
-        d="m57 158 30-18 5-15 28-3 12-20 25 3 9-15 21 4 23-23 25-8"
-        stroke="#fff9ed"
-        strokeWidth="8"
-        fill="none"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m57 158 30-18 5-15 28-3 12-20 25 3 9-15 21 4 23-23 25-8"
-        className="showcase-route"
-        pathLength={1}
-        stroke="#ba4926"
-        strokeWidth="3.5"
-        fill="none"
-        strokeLinejoin="round"
-      />
-      <circle
-        cx="57"
-        cy="158"
-        r="5.5"
-        fill="#fff9ed"
-        stroke="#78361f"
-        strokeWidth="3"
-      />
-      <circle
-        cx="235"
-        cy="63"
-        r="6"
-        fill="#26251f"
-        stroke="#fff9ed"
-        strokeWidth="3"
-      />
-    </svg>
-  );
-}
+const screens = ["trail", "map", "journal"] as const;
 
 export default function EntryShowcase() {
   const stage = useRef<HTMLElement>(null);
-  const [ready, setReady] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const element = stage.current;
-    if (!ready || !element) return;
-    let inView = false;
-    const sync = () => {
-      element.dataset.running = String(inView && !document.hidden);
-    };
+    if (!element) return;
+    let visible = false,
+      loaded = false,
+      mounted = true;
+    function sync() {
+      if (element && mounted)
+        element.dataset.running = String(loaded && visible && !document.hidden);
+    }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        inView = entry.isIntersecting && entry.intersectionRatio >= 0.15;
+        visible = entry.isIntersecting && entry.intersectionRatio >= 0.15;
         sync();
       },
-      { threshold: 0.15 },
+      { threshold: [0, 0.15] },
     );
     observer.observe(element);
     document.addEventListener("visibilitychange", sync);
+    const images = Array.from(element.querySelectorAll("img"));
+    Promise.allSettled(images.map((img) => img.decode())).then((results) => {
+      if (!mounted) return;
+      const missing = images.filter((_, i) => results[i].status === "rejected");
+      if (!missing.length) {
+        loaded = true;
+        sync();
+      } else {
+        element.dataset.fallback = missing.some((img) =>
+          img.classList.contains("showcase-photo"),
+        )
+          ? "devices"
+          : "cover";
+      }
+    });
     return () => {
+      mounted = false;
       observer.disconnect();
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [ready]);
+  }, []);
 
+  const control = tr(paused ? "Продолжить анимацию" : "Приостановить анимацию");
   return (
-    <figure
-      className="entry-cover"
-      ref={stage}
-      role="img"
-      aria-label={tr("Горный пейзаж, иконка с компасом и экран с картой тропы")}
-    >
-      <Image {...ridge} alt="" className="showcase-backdrop" aria-hidden />
-      <div className="showcase-sheet" aria-hidden>
+    <figure className="entry-cover" ref={stage} data-paused={paused}>
+      <div
+        className="showcase-art"
+        role="img"
+        aria-label={tr(
+          "Кадры приложения для походов в iPhone: маршрут, карта и итоги похода. Обложка и иконка с компасом.",
+        )}
+      >
         <Image
           {...ridge}
+          unoptimized
           alt=""
           className="showcase-photo"
           loading="eager"
-          fetchPriority="high"
-          onLoad={() => setReady(true)}
         />
-        <RouteIcon />
-        <RouteMap />
-        <div className="showcase-phone">
-          <i />
-          <b />
+        <div className="showcase-scrim" />
+        <div className="showcase-cover-crop" aria-hidden="true" />
+        <div className="showcase-tile" aria-hidden="true">
+          <RouteIcon />
+        </div>
+        <div className="showcase-devices" aria-hidden="true">
+          {screens.map((name) => (
+            <div className={"showcase-device device-" + name} key={name}>
+              <Image
+                unoptimized
+                src={"/art/iphone-" + name + ".webp"}
+                width={782}
+                height={1600}
+                alt=""
+                loading="eager"
+                fetchPriority={name === "trail" ? "high" : "auto"}
+                draggable={false}
+              />
+            </div>
+          ))}
         </div>
       </div>
+      <button
+        type="button"
+        className="showcase-play"
+        aria-label={control}
+        title={control}
+        onClick={() => setPaused((v) => !v)}
+      >
+        {paused ? (
+          <Play size={16} aria-hidden="true" />
+        ) : (
+          <Pause size={16} aria-hidden="true" />
+        )}
+      </button>
     </figure>
   );
 }

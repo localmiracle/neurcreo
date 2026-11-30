@@ -133,78 +133,125 @@ test("Вход, темы и язык при уменьшении движени�
   ).toHaveCount(0);
 });
 
-test("Обложка автоматически переходит в иконку и вертикальное превью", async ({
+test("Три экрана iPhone, обложка и иконка непрерывно сменяют друг друга", async ({
   page,
 }) => {
+  test.setTimeout(80000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
-  const stage = page.locator(".entry-cover"),
-    sheet = stage.locator(".showcase-sheet");
+  const stage = page.locator(".entry-cover");
+  const art = stage.getByRole("img");
   await expect(stage).toHaveAttribute("data-running", "true");
-  await expect(stage).toHaveText("");
-  await expect(stage.locator("button,a,input,select,[tabindex]")).toHaveCount(
-    0,
-  );
-  const email = page.getByLabel("Электронная почта");
-  const initial = await email.boundingBox();
+  await expect(art.locator(".showcase-device img")).toHaveCount(3);
+  expect(
+    await art
+      .locator(".showcase-device img")
+      .evaluateAll((imgs) =>
+        imgs.every((img) => (img as HTMLImageElement).naturalWidth === 782),
+      ),
+  ).toBe(true);
+
+  const pause = stage.getByRole("button", { name: "Приостановить анимацию" });
+  await pause.focus();
+  await page.keyboard.press("Space");
+  await expect(stage).toHaveAttribute("data-paused", "true");
+  const isPaused = () =>
+    art.evaluate((el) =>
+      el
+        .getAnimations({ subtree: true })
+        .every((a) => a.playState === "paused"),
+    );
+  await expect.poll(isPaused).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(stage).toHaveAttribute("data-paused", "false");
+
+  const email = page.getByLabel("Электронная почта"),
+    initial = await email.boundingBox();
   await email.fill("studio@example.invalid");
-  const aspect = () => sheet.evaluate((el) => el.clientWidth / el.clientHeight);
-  await expect
-    .poll(
-      () =>
-        stage
-          .locator(".showcase-icon")
-          .evaluate((el) => Number(getComputedStyle(el).opacity)),
-      { intervals: [45] },
-    )
-    .toBeGreaterThan(0.99);
-  await expect.poll(aspect, { intervals: [45] }).toBeCloseTo(1, 1);
-  await expect
-    .poll(
-      () =>
-        stage
-          .locator(".showcase-map")
-          .evaluate((el) => Number(getComputedStyle(el).opacity)),
-      { intervals: [90] },
-    )
-    .toBe(1);
-  await expect.poll(aspect).toBeCloseTo(9 / 16, 2);
+  const front = async () =>
+    art.evaluate((el) => {
+      if (
+        Number(getComputedStyle(el.querySelector(".showcase-tile")!).opacity) >
+        0.99
+      )
+        return "icon";
+      if (
+        Number(
+          getComputedStyle(el.querySelector(".showcase-cover-crop")!).opacity,
+        ) > 0.99 &&
+        Number(getComputedStyle(el.querySelector(".showcase-scrim")!).opacity) <
+          0.01
+      )
+        return "cover";
+      if (
+        Number(
+          getComputedStyle(el.querySelector(".showcase-devices")!).opacity,
+        ) < 0.99
+      )
+        return "";
+      const current = [...el.querySelectorAll(".showcase-device")].find(
+        (d) => getComputedStyle(d).zIndex === "3",
+      );
+      return current?.classList[1];
+    });
+  // Run the compositor timeline faster for two real wraps. No seeking between phases.
+  await art.evaluate((el) =>
+    el.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(3)),
+  );
+  for (let lap = 0; lap < 2; lap++) {
+    for (const phase of [
+      "device-trail",
+      "device-map",
+      "device-journal",
+      "cover",
+      "icon",
+      "device-trail",
+    ])
+      await expect.poll(front, { intervals: [45] }).toBe(phase);
+  }
+  expect(
+    await art.evaluate((el) =>
+      el
+        .getAnimations({ subtree: true })
+        .every(
+          (a) =>
+            a.effect!.getComputedTiming().iterations === Infinity &&
+            a.playState === "running",
+        ),
+    ),
+  ).toBe(true);
   await expect(email).toBeFocused();
   await expect(email).toHaveValue("studio@example.invalid");
   expect(await email.boundingBox()).toEqual(initial);
-  await expect
-    .poll(() =>
-      stage.evaluate((el) =>
-        el
-          .getAnimations({ subtree: true })
-          .every((a) => a.playState === "finished"),
-      ),
-    )
-    .toBe(true);
-
   await email.fill("");
   await email.blur();
-  // Inspect the held frames, independent of capture speed and viewport size.
   for (const [w, h] of sizes) {
     await page.setViewportSize({ width: w, height: h });
     await stage.scrollIntoViewIfNeeded();
-    for (const [name, progress, ratio] of [
-      ["icon", 0.56, 1],
-      ["preview", 1, 9 / 16],
+    for (const [name, t, phase] of [
+      ["preview", 0.1, "device-trail"],
+      ["map", 0.31, "device-map"],
+      ["journal", 0.54, "device-journal"],
+      ["cover", 0.75, "cover"],
+      ["icon", 0.89, "icon"],
     ] as const) {
-      await stage.evaluate((el, t) => {
+      await art.evaluate((el, t) => {
         for (const animation of el.getAnimations({ subtree: true })) {
           animation.pause();
           animation.currentTime =
-            Number(animation.effect?.getTiming().duration) * t;
+            Number(animation.effect!.getTiming().duration) * t;
         }
-      }, progress);
-      await expect.poll(aspect).toBeCloseTo(ratio, 2);
-      const bounds = await sheet.boundingBox(),
-        outer = await stage.boundingBox();
-      expect(bounds!.width).toBeLessThanOrEqual(outer!.width);
-      expect(bounds!.height).toBeLessThanOrEqual(outer!.height);
-      if (captures && (w === 1440 || w === 390)) {
+      }, t);
+      await expect.poll(front).toBe(phase);
+      const outer = (await stage.boundingBox())!;
+      for (const device of await art.locator(".showcase-device").all()) {
+        const box = (await device.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(outer.x);
+        expect(box.y).toBeGreaterThanOrEqual(outer.y);
+        expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height);
+      }
+      if (captures) {
         await mkdir(captures, { recursive: true });
         await page.screenshot({
           path: path.join(
@@ -216,14 +263,26 @@ test("Обложка автоматически переходит в иконк
       }
     }
   }
+  // A short viewport scrolls the whole visual away while the form is used.
+  await page.setViewportSize({ width: 390, height: 330 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(stage).toHaveAttribute("data-running", "false");
+  await stage.scrollIntoViewIfNeeded();
+  await expect(stage).toHaveAttribute("data-running", "true");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect
     .poll(() =>
-      stage.evaluate((el) => el.getAnimations({ subtree: true }).length),
+      art.evaluate((el) => el.getAnimations({ subtree: true }).length),
     )
     .toBe(0);
-  await expect(stage.locator(".showcase-map")).toHaveCSS("opacity", "0");
-  await expect(stage.locator(".showcase-icon")).toHaveCSS("opacity", "0");
+  await expect(stage.getByRole("button")).toHaveCount(0);
+  await expect(art.locator(".device-trail")).toHaveCSS("z-index", "3");
+  await expect(art.locator(".showcase-tile")).toHaveCSS("opacity", "0");
+  await page.route("**/art/iphone-map.webp", (route) => route.abort());
+  await page.goto("/");
+  await expect(stage).toHaveAttribute("data-fallback", "cover");
+  await expect(stage.locator(".showcase-photo")).toBeVisible();
+  await expect(email).toBeEditable();
 });
 
 test("Смена пространства, поиск, компактное меню, мобильная навигация и повторный вход", async ({

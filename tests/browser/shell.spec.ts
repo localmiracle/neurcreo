@@ -53,10 +53,9 @@ async function checkViewport(
   }
 }
 
-test("Вход, статичная обложка, темы и язык до авторизации", async ({
-  page,
-}) => {
+test("Вход, темы и язык при уменьшении движения", async ({ page }) => {
   test.setTimeout(100000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Вход в студию" }),
@@ -64,7 +63,7 @@ test("Вход, статичная обложка, темы и язык до а�
   await expect
     .poll(() =>
       page
-        .locator(".entry-cover img")
+        .locator(".showcase-photo")
         .evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
     .toBeGreaterThan(0);
@@ -114,6 +113,99 @@ test("Вход, статичная обложка, темы и язык до а�
   await expect(
     page.getByLabel("Рабочее пространство", { exact: true }),
   ).toHaveCount(0);
+});
+
+test("Обложка автоматически переходит в иконку и вертикальное превью", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const stage = page.locator(".entry-cover"),
+    sheet = stage.locator(".showcase-sheet");
+  await expect(stage).toHaveAttribute("data-running", "true");
+  await expect(stage).toHaveText("");
+  await expect(stage.locator("button,a,input,select,[tabindex]")).toHaveCount(
+    0,
+  );
+  const email = page.getByLabel("Электронная почта");
+  const initial = await email.boundingBox();
+  await email.fill("studio@example.invalid");
+  const aspect = () => sheet.evaluate((el) => el.clientWidth / el.clientHeight);
+  await expect
+    .poll(
+      () =>
+        stage
+          .locator(".showcase-icon")
+          .evaluate((el) => Number(getComputedStyle(el).opacity)),
+      { intervals: [45] },
+    )
+    .toBeGreaterThan(0.99);
+  await expect.poll(aspect, { intervals: [45] }).toBeCloseTo(1, 1);
+  await expect
+    .poll(
+      () =>
+        stage
+          .locator(".showcase-map")
+          .evaluate((el) => Number(getComputedStyle(el).opacity)),
+      { intervals: [90] },
+    )
+    .toBe(1);
+  await expect.poll(aspect).toBeCloseTo(9 / 16, 2);
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue("studio@example.invalid");
+  expect(await email.boundingBox()).toEqual(initial);
+  await expect
+    .poll(() =>
+      stage.evaluate((el) =>
+        el
+          .getAnimations({ subtree: true })
+          .every((a) => a.playState === "finished"),
+      ),
+    )
+    .toBe(true);
+
+  await email.fill("");
+  await email.blur();
+  // Inspect the held frames, independent of capture speed and viewport size.
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await stage.scrollIntoViewIfNeeded();
+    for (const [name, progress, ratio] of [
+      ["icon", 0.56, 1],
+      ["preview", 1, 9 / 16],
+    ] as const) {
+      await stage.evaluate((el, t) => {
+        for (const animation of el.getAnimations({ subtree: true })) {
+          animation.pause();
+          animation.currentTime =
+            Number(animation.effect?.getTiming().duration) * t;
+        }
+      }, progress);
+      await expect.poll(aspect).toBeCloseTo(ratio, 2);
+      const bounds = await sheet.boundingBox(),
+        outer = await stage.boundingBox();
+      expect(bounds!.width).toBeLessThanOrEqual(outer!.width);
+      expect(bounds!.height).toBeLessThanOrEqual(outer!.height);
+      if (captures && (w === 1440 || w === 390)) {
+        await mkdir(captures, { recursive: true });
+        await page.screenshot({
+          path: path.join(
+            captures,
+            "login-" + name + "-" + w + "x" + h + ".png",
+          ),
+          animations: "allow",
+        });
+      }
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(() =>
+      stage.evaluate((el) => el.getAnimations({ subtree: true }).length),
+    )
+    .toBe(0);
+  await expect(stage.locator(".showcase-map")).toHaveCSS("opacity", "0");
+  await expect(stage.locator(".showcase-icon")).toHaveCSS("opacity", "0");
 });
 
 test("Смена пространства, поиск, компактное меню, мобильная навигация и повторный вход", async ({
@@ -169,7 +261,7 @@ test("Смена пространства, поиск, компактное ме
     })
   ).json();
   const rows = [
-    "Атлас маршрутов",
+    "Карта перевалов",
     "Carnet de voyage",
     "日本の散歩道",
     "Полевой путеводитель по историческим кварталам Санкт-Петербурга",

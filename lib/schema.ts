@@ -1,0 +1,18 @@
+import {z} from 'zod';
+export const id=z.string().uuid();
+export const name=z.string().trim().min(1).max(180);
+const text=z.string().trim().max(16000).default('');
+export const locale=z.string().max(35).refine(v=>{try{return Intl.getCanonicalLocales(v).length===1}catch{return false}},'Некорректная локаль').transform(v=>Intl.getCanonicalLocales(v)[0]);
+export const locales=z.array(locale).min(1).max(40).transform(a=>[...new Set(a)]);
+export const profile=z.object({description:text,category:text,audience:text,rights:text,markets:text,languages:text,owner:text,status:z.enum(['active','draft','archived']).default('active'),style:text,colors:text,rules:text,tone:text,keywords:text,excluded:text,intents:text,claims:text,examples:text});
+export const brandInput=z.object({id:id.optional(),name,profile,version:z.number().int().positive().optional()});
+export const appInput=z.object({id:id.optional(),brand_id:id,name,package:z.string().max(220).regex(/^[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+$/,'Некорректный package name'),facts:z.string().trim().min(1).max(16000),category:text,locales,status:z.enum(['preparation','active','archived']).default('preparation')});
+export const listing=z.object({title:z.string().max(500),short:z.string().max(2000),full:z.string().max(18000),clarifications:z.array(z.string().max(500)).max(30).default([])});
+export type Listing=z.infer<typeof listing>;
+export const kinds=['icon','banner','screenshot','square','portrait','landscape','custom','background','character','logo','reference'] as const;
+export const presetSizes:Record<string,[number,number]>={icon:[512,512],banner:[1024,500],square:[1024,1024],portrait:[1080,1920],landscape:[1920,1080]};
+export const taskInput=z.object({apps:z.array(id).min(1).max(40),types:z.array(z.enum(['metadata','icon','banner','screenshot','square','portrait','landscape','custom','nlp','quality','reference-analysis'])).min(1).max(8),locales:locales.optional(),count:z.number().int().min(1).max(8).default(1),provider:z.enum(['openai','gemini','compatible']).default('openai'),prompt:text,strength:z.number().min(0).max(100).default(65),refs:z.array(id).max(8).default([]),useBrandRefs:z.boolean().default(true),width:z.number().int().min(64).max(4096).default(1024),height:z.number().int().min(64).max(4096).default(1024),requestKey:id,source:id.optional(),review:z.boolean().default(false),elements:z.record(z.string().max(80),z.enum(['auto','required','excluded','preserve'])).default({})});
+export const knowledgeInput=z.object({id:id.optional(),brand_id:id.nullable().default(null),title:name,category:z.enum(['Официальное требование','Техническая документация','Рекомендация','Внутренний стандарт','Наблюдение','Гипотеза','Шаблон промпта']),source:text,enabled:z.boolean().default(true),body:z.string().trim().min(1).max(64000)});
+export const role=z.enum(['administrator','manager','designer','aso','operator','viewer']);
+export const settingsInput=z.object({provider:z.enum(['openai','gemini','compatible','nlp']),key:z.string().max(4000).optional(),textModel:z.string().max(160).default(''),imageModel:z.string().max(160).default(''),imageInput:z.boolean().default(true),multi:z.boolean().default(true),masks:z.boolean().default(false),inputPrice:z.number().nonnegative().nullable().default(null),outputPrice:z.number().nonnegative().nullable().default(null)});
+export type Config=z.infer<typeof settingsInput>;

@@ -140,6 +140,7 @@ export default function Catalog({
               : undefined;
   const tool = (mode: string, title: string, Icon = Plus) => (
     <button
+      data-tour-anchor={"new-" + mode}
       className="primary"
       onClick={() =>
         ctx.action(
@@ -222,7 +223,11 @@ export default function Catalog({
         </>
       )}
       {qualityHome && (
-        <div className="view-switch" aria-label="Область проверок">
+        <div
+          className="view-switch"
+          data-tour-anchor="quality-views"
+          aria-label="Область проверок"
+        >
           {[
             ["analysis", "По приложениям"],
             ["versions", "По версиям"],
@@ -271,7 +276,7 @@ export default function Catalog({
       )}
       <section className="panel">
         <div className="toolbar">
-          <div className="searchbox">
+          <div className="searchbox" data-tour-anchor="catalog-search">
             <Search size={15} />
             <input
               aria-label="Поиск по разделу"
@@ -291,7 +296,12 @@ export default function Catalog({
             />
           </div>
           {["assets", "applications", "quality", "reviews"].includes(type) && (
-            <label className="filter">
+            <label
+              className="filter"
+              data-tour-anchor={
+                type === "reviews" ? "review-status" : undefined
+              }
+            >
               <Filter size={13} />
               <select
                 aria-label="Статус"
@@ -816,7 +826,11 @@ export function ApplicationPage({
             </button>
           </>
         )}
-        <button className="primary" onClick={() => ctx.action("exports", r)}>
+        <button
+          className="primary"
+          data-tour-anchor="export"
+          onClick={() => ctx.action("exports", r)}
+        >
           <FileDown size={15} />
           Экспорт
         </button>

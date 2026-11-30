@@ -51,7 +51,7 @@ export default function CreativeWorkbench({
           </Panel>
         )}
       </aside>
-      <Panel title="Галерея результатов">
+      <Panel title="Галерея результатов" tourAnchor="gallery">
         {!st.data ? (
           <Loading error={st.error} />
         ) : !rows.length ? (

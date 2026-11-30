@@ -124,6 +124,51 @@ function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
     </Modal>
   );
 }
+function workspacePage(route: string, ctx: Context) {
+  const [page, id, tab, routeLocale] = route.split("/");
+  return page === "dashboard" ? (
+    <Dashboard ctx={ctx} />
+  ) : page === "brand" ? (
+    <BrandPage id={id} ctx={ctx} />
+  ) : page === "application" ? (
+    <ApplicationPage
+      id={id}
+      tab={tab}
+      ctx={ctx}
+      studio={(type, app) => (
+        <StudioView
+          type={type}
+          app={app}
+          preferredLocale={routeLocale}
+          ctx={ctx}
+        />
+      )}
+    />
+  ) : page === "creative" || page === "aso" ? (
+    <StudioView key={page} type={page} ctx={ctx} />
+  ) : page === "automation" ? (
+    <Automation ctx={ctx} />
+  ) : page === "settings" ? (
+    <Settings ctx={ctx} />
+  ) : page === "analytics" ? (
+    <Analytics ctx={ctx} />
+  ) : [
+      "applications",
+      "brands",
+      "assets",
+      "quality",
+      "reviews",
+      "knowledge",
+      "history",
+      "notifications",
+    ].includes(page) ? (
+    <Catalog key={route} type={page} ctx={ctx} />
+  ) : (
+    <Empty title="Раздел не найден">
+      <button onClick={() => nav("dashboard")}>К обзору</button>
+    </Empty>
+  );
+}
 export default function Studio() {
   const [me, setMe] = useState<Me | null>(),
     [authError, setAuthError] = useState(""),
@@ -186,7 +231,7 @@ export default function Studio() {
     }
   }, [toast]);
   const stats = useLoad<Dash>(me ? "dashboard?days=7" : null, rev);
-  const [page, id, tab, routeLocale] = route.split("/");
+  const [page] = route.split("/");
   const active =
     page === "application"
       ? "applications"
@@ -233,52 +278,12 @@ export default function Studio() {
     notify: setToast,
     action: (mode, item) => setModal({ mode, item }),
   };
-  const current =
-    page === "dashboard" ? (
-      <Dashboard ctx={ctx} />
-    ) : page === "brand" ? (
-      <BrandPage id={id} ctx={ctx} />
-    ) : page === "application" ? (
-      <ApplicationPage
-        id={id}
-        tab={tab}
-        ctx={ctx}
-        studio={(type, app) => (
-          <StudioView
-            type={type}
-            app={app}
-            preferredLocale={routeLocale}
-            ctx={ctx}
-          />
-        )}
-      />
-    ) : page === "creative" || page === "aso" ? (
-      <StudioView key={page} type={page} ctx={ctx} />
-    ) : page === "automation" ? (
-      <Automation ctx={ctx} />
-    ) : page === "settings" ? (
-      <Settings ctx={ctx} />
-    ) : page === "analytics" ? (
-      <Analytics ctx={ctx} />
-    ) : [
-        "applications",
-        "brands",
-        "assets",
-        "quality",
-        "reviews",
-        "knowledge",
-        "history",
-        "notifications",
-      ].includes(page) ? (
-      <Catalog key={route} type={page} ctx={ctx} />
-    ) : (
-      <Empty title="Раздел не найден">
-        <button onClick={() => nav("dashboard")}>К обзору</button>
-      </Empty>
-    );
   return (
     <>
       <WorkspaceShell
+        key={me.user.id}
+        route={route}
+        renderTourPage={(path) => workspacePage(path, ctx)}
         me={me}
         active={active}
         pending={stats.data?.stats.pending || 0}
@@ -311,7 +316,7 @@ export default function Studio() {
           id="workspace-content"
           key={me.user.org_id}
         >
-          {current}
+          {workspacePage(route, ctx)}
         </div>
         <footer className="studio-foot">
           <span>

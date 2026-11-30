@@ -818,6 +818,7 @@ export function MetadataEditor({
         <h2>Редактор метаданных</h2>
         <Field title="Локализация">
           <select
+            data-tour-anchor="listing-locale"
             disabled={!changeLocale || busy}
             value={loc}
             onChange={(e) => {
@@ -1021,7 +1022,7 @@ export function StudioView({
       )}
       <div className="studio-bar">
         {!fixed && (
-          <div>
+          <div data-tour-anchor="choose-app">
             <Field title="Приложение">
               <SelectEntity type="applications" name="app" onSelect={setId} />
             </Field>

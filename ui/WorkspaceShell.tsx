@@ -8,6 +8,7 @@ import {
   GalleryHorizontalEnd,
   PanelsTopLeft,
   ChevronRight,
+  Compass,
   ChevronsUpDown,
   LayoutDashboard,
   LogOut,
@@ -24,6 +25,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import WorkspaceTour, { tourSteps } from "./WorkspaceTour";
 import { type Me, label } from "@/lib/client";
 import { tr } from "@/lib/i18n";
 import { Brand } from "./common";
@@ -69,6 +71,8 @@ export const groups: {
 interface Props {
   me: Me;
   active: string;
+  route: string;
+  renderTourPage: (route: string) => ReactNode;
   pending: number;
   appearance: ReactNode;
   children: ReactNode;
@@ -78,7 +82,9 @@ interface Props {
 }
 export default function WorkspaceShell({
   me,
-  active,
+  active: currentModule,
+  route,
+  renderTourPage,
   pending,
   appearance,
   children,
@@ -94,6 +100,61 @@ export default function WorkspaceShell({
   const dialog = useRef<HTMLDialogElement>(null),
     menuTrigger = useRef<HTMLButtonElement>(null);
   const workspace = me.orgs.find((o) => o.id === me.user.org_id);
+  const tourKey = "studio-tour-v1/" + me.user.id + "/" + me.user.org_id;
+  const [tour, setTour] = useState<{ scope: string; index: number } | null>(
+    () =>
+      new URLSearchParams(window.location.search).get("tour") === "1"
+        ? { scope: tourKey, index: 0 }
+        : null,
+  );
+  const launch = useRef<HTMLButtonElement>(null);
+  const originalScroll = useRef(0);
+  const touring = tour?.scope === tourKey;
+  const steps = tourSteps(me.user.role);
+  const active = touring ? steps[tour.index].route : currentModule;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tour") !== "1") return;
+    url.searchParams.delete("tour");
+    window.history.replaceState(window.history.state, "", url);
+    try {
+      localStorage.removeItem(tourKey);
+    } catch {}
+  }, [tourKey]);
+  function startTour() {
+    originalScroll.current = window.scrollY;
+    let index = 0;
+    try {
+      const saved = Number(localStorage.getItem(tourKey));
+      if (Number.isInteger(saved) && saved >= 0 && saved < steps.length)
+        index = saved;
+    } catch {}
+    setTour({ scope: tourKey, index });
+  }
+  function moveTour(index: number) {
+    setTour({ scope: tourKey, index });
+    try {
+      localStorage.setItem(tourKey, String(index));
+    } catch {}
+  }
+  function closeTour(finished: boolean) {
+    if (finished) {
+      try {
+        localStorage.removeItem(tourKey);
+      } catch {}
+    }
+    setTour(null);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: originalScroll.current, behavior: "instant" });
+      launch.current?.focus({ preventScroll: true });
+    });
+  }
+  useEffect(() => {
+    if (!touring) return;
+    const leave = () => setTour(null);
+    window.addEventListener("hashchange", leave);
+    return () => window.removeEventListener("hashchange", leave);
+  }, [touring]);
   const groupTitle = groups.find((group) =>
     group.items.some(([key]) => key === active),
   )?.title;
@@ -285,6 +346,18 @@ export default function WorkspaceShell({
             <kbd aria-hidden>{shortcut}</kbd>
           </button>
           <div className="desk-tools">
+            <button
+              type="button"
+              className="shell-icon tour-launch"
+              ref={launch}
+              onClick={startTour}
+              title={tr("Тур по студии")}
+              aria-label={tr("Тур по студии")}
+              aria-haspopup="dialog"
+            >
+              <Compass size={17} aria-hidden="true" />
+              <span>{tr("Тур")}</span>
+            </button>
             <a
               className="shell-icon"
               href="#notifications"
@@ -334,7 +407,22 @@ export default function WorkspaceShell({
           </div>
         </dialog>
       )}
-      <main className="main desk-main">{children}</main>
+      <main className="main desk-main">
+        <div className="desk-session" hidden={touring}>
+          {children}
+        </div>
+        {touring && (
+          <WorkspaceTour
+            key={tourKey}
+            role={me.user.role}
+            origin={route}
+            renderPage={renderTourPage}
+            index={tour.index}
+            move={moveTour}
+            close={closeTour}
+          />
+        )}
+      </main>
     </div>
   );
 }

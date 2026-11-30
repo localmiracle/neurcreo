@@ -110,16 +110,18 @@ export function Head({
 }
 export function Panel({
   title,
+  tourAnchor,
   action,
   children,
 }: {
   title: string;
   action?: () => void;
+  tourAnchor?: string;
   children: ReactNode;
 }) {
   return (
     <section className="panel">
-      <div className="panel-head">
+      <div className="panel-head" data-tour-anchor={tourAnchor}>
         <h2>{tr(title)}</h2>
         {action && (
           <button className="icon" title={"Открыть " + title} onClick={action}>

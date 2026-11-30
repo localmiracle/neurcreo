@@ -5,6 +5,52 @@ export const uiLocale = (): UiLocale =>
     ? "en"
     : "ru";
 const en: Record<string, string> = {
+  "Тур по студии": "Studio tour",
+  "Попробуйте сменить локаль": "Try another locale",
+  "Карточка приложения недоступна. Тур покажет разделы студии.":
+    "Application details are unavailable. You can still explore the studio sections.",
+  Тур: "Tour",
+  "Закрыть тур": "Close tour",
+  "Предыдущий шаг": "Previous step",
+  "Перейти к шагу": "Jump to step",
+  "Завершить тур": "Finish tour",
+  Далее: "Next",
+  "Профиль бренда": "Brand profile",
+  "Графика для листинга": "Listing artwork",
+  "Тексты по локалям": "Listing languages",
+  "Проверка метаданных": "Metadata checks",
+  "Согласование версий": "Version approval",
+  "Экспорт комплекта": "Export the listing",
+  "Начните с бренда. В его профиле команда хранит тон текстов, палитру и референсы для будущих материалов.":
+    "Start with a brand. Its profile holds the team's tone of voice, color palette and references for new assets.",
+  "Найдите бренд команды. В его профиле собраны правила для текстов, палитра и визуальные референсы.":
+    "Find your team's brand. Its profile contains writing guidelines, a color palette and visual references.",
+  "Добавьте приложение в каталог. Укажите бренд, целевые языки и подтверждённые функции — на них будут опираться редакторы.":
+    "Add an application to the catalog. Set its brand, target languages and verified features for the editors to use.",
+  "Найдите приложение по названию или пакету. В карточке собраны его функции, языки и все версии материалов.":
+    "Find an application by name or package. Open it to see its features, languages and asset versions.",
+  "Когда в каталоге появится приложение, выберите его здесь. В галерее будут храниться иконки, обложки и скриншоты.":
+    "Once the catalog has an application, select it here. Its gallery will hold icons, feature graphics and screenshots.",
+  "В галерее можно сравнить варианты и открыть нужную версию. Для новых креативов загрузите исходник или выберите генерацию.":
+    "Compare variants in the gallery and open a version. To make new artwork, upload a source image or choose generation.",
+  "В галерее собраны варианты иконок, обложек и скриншотов. Откройте версию, чтобы посмотреть её размеры и историю.":
+    "The gallery holds icon, feature graphic and screenshot variants. Open a version to see its dimensions and history.",
+  "Выберите приложение в ASO Studio, чтобы открыть его языковые версии. У каждой локали свои название и описания.":
+    "Select an application in ASO Studio to open its language versions. Each locale has its own title and descriptions.",
+  "Выберите язык листинга. Редактор откроет последнюю версию этой локали, а после сохранения правки появятся в истории.":
+    "Choose the listing language to open its latest version. Saving an edit adds a new version to its history.",
+  "Переключите язык, чтобы посмотреть название, описания и отчёт именно этой версии листинга.":
+    "Switch languages to see the title, descriptions and report for that listing version.",
+  "Переключайтесь между сводкой по приложениям и отдельными версиями. В отчёте можно проверить ограничения, плотность ключей и совпадения текстов.":
+    "Switch between the application overview and individual versions. Open a report to check limits, keyword density and matching text.",
+  "Фильтр показывает версии на согласовании. Откройте материал, чтобы изучить замечания. Решение принимает специалист с правами на этот тип материала.":
+    "Use the filter to find versions awaiting approval. Open one to review the feedback. A specialist with the right permissions makes the decision.",
+  "Фильтр помогает найти версию на согласовании или увидеть принятое решение. В карточке версии доступна история комментариев.":
+    "Use the filter to find a version awaiting approval or look up a decision. Open a version to see its comment history.",
+  "Экспорт в карточке приложения собирает утверждённые тексты и изображения в ZIP. Внутри также будут манифест версий и отчёт качества.":
+    "Export the application to package its approved text and artwork in a ZIP. The archive also includes a version manifest and quality report.",
+  "Когда появятся приложение и утверждённые материалы, откройте его карточку и нажмите «Экспорт», чтобы скачать готовый комплект.":
+    "Once an application has approved materials, open it and select Export to download its listing package.",
   "Вход в студию": "Sign in to the studio",
   "Горный пейзаж, иконка с компасом и экран с картой тропы":
     "A mountain landscape, compass icon and trail map screen",
@@ -103,7 +149,6 @@ const en: Record<string, string> = {
   Скачать: "Download",
   "Импорт CSV": "Import CSV",
   "Карточка приложения": "Application details",
-  "Профиль бренда": "Brand profile",
   "Загрузить изображения": "Upload images",
   "Экспорт материалов": "Export materials",
   "Пригласить сотрудника": "Invite member",

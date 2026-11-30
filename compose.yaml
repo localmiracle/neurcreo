@@ -1,0 +1,64 @@
+name: app-studio
+x-studio: &studio
+  build: .
+  env_file: .env
+  environment: &env
+    DATABASE_URL: postgres://studio:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/studio
+    STORAGE_DRIVER: s3
+    S3_ENDPOINT: http://minio:9000
+    S3_REGION: us-east-1
+    S3_BUCKET: studio
+    AWS_ACCESS_KEY_ID: studio
+    AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD:?set MINIO_PASSWORD}
+  init: true
+services:
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_DB: studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U studio -d studio"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  minio:
+    build:
+      context: .
+      dockerfile: infra/minio.Dockerfile
+    command: ["server","/data"]
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: studio
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+    volumes: [object-data:/data]
+  bucket:
+    <<: *studio
+    depends_on: [minio]
+    command: ["node","--import","tsx","scripts/bucket.ts"]
+  migrate:
+    <<: *studio
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["npm","run","migrate"]
+  web:
+    <<: *studio
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:3000:3000"]
+  worker:
+    <<: *studio
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+    command: ["npm","run","worker"]
+volumes:
+  postgres-data:
+  object-data:
+

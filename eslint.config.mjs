@@ -1,3 +1,13 @@
-import {defineConfig, globalIgnores} from 'eslint/config';
-import next from 'eslint-config-next/core-web-vitals';
-export default defineConfig([...next,globalIgnores(['.next/**','.local/**','next-env.d.ts','vendor/**','test-results/**']),{rules:{'@next/next/no-img-element':'off'}}]);
+import { defineConfig, globalIgnores } from "eslint/config";
+import next from "eslint-config-next/core-web-vitals";
+export default defineConfig([
+  ...next,
+  globalIgnores([
+    ".next/**",
+    ".local/**",
+    "next-env.d.ts",
+    "vendor/**",
+    "test-results/**",
+  ]),
+  { rules: { "@next/next/no-img-element": "off" } },
+]);

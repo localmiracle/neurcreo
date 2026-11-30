@@ -10,9 +10,11 @@
     "worker": "tsx --env-file-if-exists=.env server/worker.ts",
     "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "test": "tsx --test tests/*.test.ts",
-    "test:e2e": "playwright test",
+    "test:e2e": "node --env-file-if-exists=.env --import tsx scripts/browser-tests.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:integration": "node --env-file-if-exists=.env --import tsx --test tests/pipeline.integration.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:integration && npm run build"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",

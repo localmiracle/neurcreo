@@ -43,13 +43,7 @@ export async function audit(
 ) {
   await t`insert into audit_logs(org_id,actor,event,subject,detail) values(${a.org_id},${a.id},${event},${subject},${json(detail)})`;
 }
-export const roles = {
-  manage: ["administrator", "manager"],
-  visual: ["administrator", "manager", "designer"],
-  text: ["administrator", "manager", "aso"],
-  operate: ["administrator", "manager", "designer", "aso", "operator"],
-  admin: ["administrator"],
-};
+export { roles } from "../lib/roles";
 export function permit(a: Actor, allowed: string[]) {
   check(allowed.includes(a.role), 403, "Недостаточно прав для этого действия");
 }

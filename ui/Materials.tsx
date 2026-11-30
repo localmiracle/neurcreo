@@ -1,5 +1,6 @@
 "use client";
 import CreativeWorkbench from "./CreativeWorkbench";
+import { roles } from "@/lib/roles";
 import { percent } from "@/lib/aso-display";
 import NlpReport from "./NlpReport";
 import { useState, type FormEvent, useRef } from "react";
@@ -19,6 +20,7 @@ import {
   type Page,
   type Quality,
   api,
+  nav,
   useLoad,
   date,
   label,
@@ -97,7 +99,12 @@ export function QualityPanel({ q }: { q: Quality }) {
               {q.fullWords !== undefined &&
                 " Слов в описании — " + q.fullWords + "."}
             </p>
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              role="region"
+              aria-label="Таблица плотности ключевых фраз"
+              tabIndex={0}
+            >
               <table
                 className="metric-table term-metrics"
                 aria-label="Плотность ключевых фраз"
@@ -225,6 +232,10 @@ export function AssetEditor({
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
     const g = c.getContext("2d")!;
+    if (item.kind === "banner") {
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, c.width, c.height);
+    }
     g.drawImage(img, 0, 0);
     if (logo) {
       const l = await load(fileUrl(logo));
@@ -247,11 +258,15 @@ export function AssetEditor({
     try {
       await draw();
       const blob = await new Promise<Blob | null>((r) =>
-        ref.current!.toBlob(r, "image/png"),
+        ref.current!.toBlob(
+          r,
+          item.kind === "banner" ? "image/jpeg" : "image/png",
+          0.95,
+        ),
       );
-      if (!blob) throw new Error("Ошибка PNG");
+      if (!blob) throw new Error("Не удалось сохранить изображение");
       const f = new FormData();
-      f.set("file", blob, "edit.png");
+      f.set("file", blob, item.kind === "banner" ? "edit.jpg" : "edit.png");
       for (const [k, v] of Object.entries({
         parent: item.id,
         brand_id: item.brand_id,
@@ -346,6 +361,15 @@ export function MaterialDetail({
   const st = useLoad<Detail>("detail?id=" + current, ctx.revision),
     other = useLoad<Detail>(compare ? "detail?id=" + compare : null);
   const m = st.data;
+  const role = ctx.me.user.role;
+  const canReview = (
+    m?.kind === "metadata" ? roles.text : roles.visual
+  ).includes(role);
+  const canWriteText = roles.text.includes(role) || role === "operator";
+  const canWriteImage =
+    roles.visual.includes(role) ||
+    (role === "operator" && m?.kind !== "reference");
+  const canOperate = roles.operate.includes(role);
   async function decide(decision: string) {
     setBusy(true);
     setError("");
@@ -522,7 +546,7 @@ export function MaterialDetail({
                 />
               ))}
             <div className="actions">
-              {m.kind === "metadata" ? (
+              {m.kind === "metadata" && canWriteText && (
                 <>
                   <button onClick={() => ctx.action("edit-meta", m)}>
                     Редактировать
@@ -549,7 +573,8 @@ export function MaterialDetail({
                     Улучшить или локализовать
                   </button>
                 </>
-              ) : (
+              )}
+              {m.kind !== "metadata" && canWriteImage && (
                 <>
                   <button onClick={() => ctx.action("edit-image", m)}>
                     Редактор
@@ -570,24 +595,31 @@ export function MaterialDetail({
                       Создать вариацию
                     </button>
                   )}
-                  {m.status === "approved" && m.kind !== "reference" && (
-                    <button onClick={() => ctx.action("reference", m)}>
-                      Сделать референсом
-                    </button>
-                  )}
+                  {roles.visual.includes(role) &&
+                    m.status === "approved" &&
+                    m.kind !== "reference" && (
+                      <button onClick={() => ctx.action("reference", m)}>
+                        Сделать референсом
+                      </button>
+                    )}
                 </>
               )}
-              {m.status === "approved" && m.app_id && (
-                <button onClick={() => decide("listed")}>
-                  Добавить в листинг
-                </button>
-              )}
+              {roles.manage.includes(role) &&
+                m.status === "approved" &&
+                m.app_id &&
+                m.kind !== "reference" && (
+                  <button onClick={() => decide("listed")}>
+                    Добавить в листинг
+                  </button>
+                )}
             </div>
             <details>
               <summary>Семантическое сходство</summary>
-              <button onClick={() => ctx.action("embedding", m)}>
-                Рассчитать вектор
-              </button>
+              {canOperate && (
+                <button onClick={() => ctx.action("embedding", m)}>
+                  Рассчитать вектор
+                </button>
+              )}
               {m.semantic?.length ? (
                 m.semantic.map((v) => (
                   <p key={v.id + v.model}>
@@ -618,9 +650,11 @@ export function MaterialDetail({
             {m.kind !== "reference" && m.kind !== "metadata" && (
               <details>
                 <summary>Визуальная проверка</summary>
-                <button onClick={() => ctx.action("visual-check", m)}>
-                  Анализировать изображение
-                </button>
+                {canWriteImage && (
+                  <button onClick={() => ctx.action("visual-check", m)}>
+                    Анализировать изображение
+                  </button>
+                )}
                 {m.quality.visualEvaluation && (
                   <>
                     {Object.entries(m.quality.visualEvaluation).map(
@@ -655,64 +689,68 @@ export function MaterialDetail({
                 <p>{r.comment}</p>
               </div>
             ))}
-            <Field
-              title={
-                region ? "Комментарий к области изображения" : "Комментарий"
-              }
-            >
-              <textarea
-                rows={2}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-              />
-            </Field>
-            {error && <div className="alert">{error}</div>}
-            <div className="actions">
-              <button
-                disabled={busy || !comment.trim()}
-                onClick={() => decide("comment")}
-              >
-                <MessageSquare size={14} />
-                Добавить
-              </button>
-              {m.status === "pending" ? (
-                <>
+            {canOperate && (
+              <>
+                <Field
+                  title={
+                    region ? "Комментарий к области изображения" : "Комментарий"
+                  }
+                >
+                  <textarea
+                    rows={2}
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                  />
+                </Field>
+                {error && <div className="alert">{error}</div>}
+                <div className="actions">
                   <button
-                    onClick={() => decide("changes")}
                     disabled={busy || !comment.trim()}
+                    onClick={() => decide("comment")}
                   >
-                    На доработку
+                    <MessageSquare size={14} />
+                    Добавить
                   </button>
-                  <button
-                    onClick={() => decide("rejected")}
-                    disabled={busy || !comment.trim()}
-                  >
-                    Отклонить
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={busy || !!m.quality.issues.length}
-                    onClick={() => decide("approved")}
-                  >
-                    <Check size={15} />
-                    Утвердить
-                  </button>
-                </>
-              ) : (
-                ["draft", "generated", "changes", "rejected"].includes(
-                  m.status,
-                ) && (
-                  <button
-                    disabled={busy}
-                    className="primary"
-                    onClick={() => decide("pending")}
-                  >
-                    <Send size={14} />
-                    На согласование
-                  </button>
-                )
-              )}
-            </div>
+                  {m.status === "pending" && canReview ? (
+                    <>
+                      <button
+                        onClick={() => decide("changes")}
+                        disabled={busy || !comment.trim()}
+                      >
+                        На доработку
+                      </button>
+                      <button
+                        onClick={() => decide("rejected")}
+                        disabled={busy || !comment.trim()}
+                      >
+                        Отклонить
+                      </button>
+                      <button
+                        className="primary"
+                        disabled={busy || !!m.quality.issues.length}
+                        onClick={() => decide("approved")}
+                      >
+                        <Check size={15} />
+                        Утвердить
+                      </button>
+                    </>
+                  ) : (
+                    ["draft", "generated", "changes", "rejected"].includes(
+                      m.status,
+                    ) && (
+                      <button
+                        disabled={busy}
+                        className="primary"
+                        onClick={() => decide("pending")}
+                      >
+                        <Send size={14} />
+                        На согласование
+                      </button>
+                    )
+                  )}
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
@@ -721,22 +759,34 @@ export function MaterialDetail({
 }
 export function MetadataEditor({
   app,
+  locale,
+  changeLocale,
   initial,
   ctx,
   close,
 }: {
   app: Entity;
   initial?: Entity;
+  locale?: string;
+  changeLocale?: (loc: string) => void;
   ctx: Context;
   close?: () => void;
 }) {
-  const [loc, setLoc] = useState(initial?.locale || app.locales[0]),
+  const loc = locale || initial?.locale || app.locales[0],
+    mayWrite =
+      roles.text.includes(ctx.me.user.role) || ctx.me.user.role === "operator",
     [title, setTitle] = useState(string(initial?.payload.title)),
     [short, setShort] = useState(string(initial?.payload.short)),
     [full, setFull] = useState(string(initial?.payload.full)),
+    [resolved, setResolved] = useState<string[]>([]),
     [saved, setSaved] = useState<Entity | undefined>(initial),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const questions: string[] = Array.isArray(saved?.payload.clarifications)
+    ? saved.payload.clarifications.filter(
+        (q): q is string => typeof q === "string",
+      )
+    : [];
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -745,9 +795,15 @@ export function MetadataEditor({
         app_id: app.id,
         locale: loc,
         parent: saved?.id,
-        fields: { title, short, full, clarifications: [] },
+        fields: {
+          title,
+          short,
+          full,
+          clarifications: questions.filter((q) => !resolved.includes(q)),
+        },
       });
       setSaved(r);
+      setResolved([]);
       ctx.refresh();
       ctx.notify("Сохранена версия " + r.version);
     } catch (e) {
@@ -762,9 +818,22 @@ export function MetadataEditor({
         <h2>Редактор метаданных</h2>
         <Field title="Локализация">
           <select
-            disabled={!!saved}
+            disabled={!changeLocale || busy}
             value={loc}
-            onChange={(e) => setLoc(e.target.value)}
+            onChange={(e) => {
+              const dirty =
+                title !== string(saved?.payload.title) ||
+                short !== string(saved?.payload.short) ||
+                full !== string(saved?.payload.full) ||
+                resolved.length > 0;
+              if (
+                !dirty ||
+                window.confirm(
+                  "Перейти к другой локали и сбросить несохранённые правки?",
+                )
+              )
+                changeLocale?.(e.target.value);
+            }}
           >
             {app.locales.map((v) => (
               <option key={v}>{v}</option>
@@ -780,6 +849,7 @@ export function MetadataEditor({
             <textarea
               rows={max === 4000 ? 7 : max === 80 ? 2 : 1}
               value={v}
+              readOnly={!mayWrite}
               onChange={(e) => set(e.target.value)}
             />
             <small className={Array.from(v).length > max ? "error-text" : ""}>
@@ -787,12 +857,40 @@ export function MetadataEditor({
             </small>
           </Field>
         ))}
+        {questions.length > 0 && (
+          <fieldset className="clarifications">
+            <legend>Уточнение фактов</legend>
+            <p>
+              Отметьте вопросы, которые сверили с брифом. Решение сохранится в
+              новой версии.
+            </p>
+            {questions.map((q, i) => (
+              <label key={i}>
+                <input
+                  type="checkbox"
+                  disabled={!mayWrite}
+                  checked={resolved.includes(q)}
+                  onChange={(e) =>
+                    setResolved(
+                      e.target.checked
+                        ? [...resolved, q]
+                        : resolved.filter((x) => x !== q),
+                    )
+                  }
+                />
+                {q}
+              </label>
+            ))}
+          </fieldset>
+        )}
         {error && <p className="alert">{error}</p>}
         <div className="actions">
-          <button className="primary" disabled={busy}>
-            <Save size={14} />
-            Сохранить версию
-          </button>
+          {mayWrite && (
+            <button className="primary" disabled={busy}>
+              <Save size={14} />
+              Сохранить версию
+            </button>
+          )}
           {saved && (
             <button type="button" onClick={() => ctx.action("detail", saved)}>
               Открыть версию
@@ -843,13 +941,53 @@ export function EditExisting({
     </Modal>
   );
 }
+function LocaleEditor({
+  app,
+  preferred,
+  routed,
+  ctx,
+}: {
+  app: Entity;
+  preferred?: string;
+  routed: boolean;
+  ctx: Context;
+}) {
+  const [selection, setSelection] = useState(app.locales[0]);
+  const loc =
+    preferred && app.locales.includes(preferred) ? preferred : selection;
+  const latest = useLoad<Page>(
+    "materials?app=" +
+      app.id +
+      "&kind=metadata&locale=" +
+      encodeURIComponent(loc) +
+      "&size=1",
+    ctx.revision,
+  );
+  if (!latest.data) return <Loading error={latest.error} />;
+  return (
+    <MetadataEditor
+      key={loc}
+      app={app}
+      ctx={ctx}
+      locale={loc}
+      initial={latest.data.items[0]}
+      changeLocale={(value) =>
+        routed
+          ? nav("application/" + app.id + "/aso/" + value)
+          : setSelection(value)
+      }
+    />
+  );
+}
 export function StudioView({
   type,
   app: fixed,
+  preferredLocale,
   ctx,
 }: {
   type: string;
   app?: Entity;
+  preferredLocale?: string;
   ctx: Context;
 }) {
   const [id, setId] = useState(fixed?.id || ""),
@@ -889,21 +1027,27 @@ export function StudioView({
             </Field>
           </div>
         )}
-        {app && type === "aso" && ctx.me.user.role !== "viewer" && (
-          <button className="primary" onClick={() => setGen(true)}>
-            <WandSparkles size={15} />
-            Генерировать
-          </button>
-        )}
-        {app && type === "creative" && (
-          <button
-            onClick={() =>
-              ctx.action("upload", { ...app, app_id: app.id, kind: "icon" })
-            }
-          >
-            Загрузить исходник
-          </button>
-        )}
+        {app &&
+          type === "aso" &&
+          (roles.text.includes(ctx.me.user.role) ||
+            ctx.me.user.role === "operator") && (
+            <button className="primary" onClick={() => setGen(true)}>
+              <WandSparkles size={15} />
+              Генерировать
+            </button>
+          )}
+        {app &&
+          type === "creative" &&
+          (roles.visual.includes(ctx.me.user.role) ||
+            ctx.me.user.role === "operator") && (
+            <button
+              onClick={() =>
+                ctx.action("upload", { ...app, app_id: app.id, kind: "icon" })
+              }
+            >
+              Загрузить исходник
+            </button>
+          )}
       </div>
       {!app ? (
         <section className="panel">
@@ -917,7 +1061,13 @@ export function StudioView({
       ) : (
         <>
           {type === "aso" && (
-            <MetadataEditor key={app.id} app={app} ctx={ctx} />
+            <LocaleEditor
+              key={app.id}
+              app={app}
+              ctx={ctx}
+              preferred={preferredLocale}
+              routed={!!fixed}
+            />
           )}
           <Panel
             title={

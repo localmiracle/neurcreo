@@ -26,7 +26,7 @@ export async function exportPackage(
   const app = await application(t, a, id),
     b = await brand(t, a, app.brand_id);
   const rows =
-    await t`select distinct on (case when kind in ('metadata','icon','banner') then kind||locale else series::text end) * from visible_materials where org_id=${a.org_id} and app_id=${id} and kind<>'reference' and (${draft} or status='approved') order by (case when kind in ('metadata','icon','banner') then kind||locale else series::text end),created_at desc,id`;
+    await t`select distinct on (case when kind in ('metadata','icon','banner') then kind||locale else series::text end) * from visible_materials where org_id=${a.org_id} and app_id=${id} and kind<>'reference' and (${format === "zip"} or kind='metadata') and (${draft} or status='approved') order by (case when kind in ('metadata','icon','banner') then kind||locale else series::text end),created_at desc,version desc,id desc`;
   check(rows.length, 422, "Нет материалов для выбранного режима экспорта");
   const zip = new JSZip(),
     exportId = randomUUID(),
@@ -92,16 +92,19 @@ export async function exportPackage(
           );
       } else {
         const ext = String(m.payload.mime).split("/")[1];
-        const path =
-          m.kind === "icon"
-            ? "icon/icon"
-            : m.kind === "banner"
-              ? "feature-graphic/banner"
-              : (m.kind === "screenshot" ? "screenshots" : slug(m.kind)) +
-                "/" +
-                slug(m.name) +
-                "-" +
-                m.id.slice(0, 8);
+        const folder =
+          {
+            icon: "icon",
+            banner: "feature-graphic",
+            screenshot: "screenshots",
+          }[String(m.kind)] || slug(m.kind);
+        const filename =
+          m.kind === "icon" || m.kind === "banner"
+            ? m.kind
+            : slug(m.name) + "-" + m.id;
+        const path = [folder, m.locale && slug(m.locale), filename]
+          .filter(Boolean)
+          .join("/");
         zip.file(root + path + "." + ext, await bytes(m.payload.key));
       }
     }
@@ -121,7 +124,7 @@ export async function exportPackage(
     mime = "application/zip";
   }
   await t`insert into exports(id,org_id,app_id,draft,manifest) values(${exportId},${a.org_id},${id},${draft},${json(manifest)})`;
-  for (const m of rows.filter((m) => format === "zip" || m.kind === "metadata"))
+  for (const m of rows)
     await t`insert into asset_usage values(${m.id},'export',${exportId},now())`;
   await audit(t, a, "export.created", app.name, { exportId, draft, format });
   return new Response(new Uint8Array(body), {

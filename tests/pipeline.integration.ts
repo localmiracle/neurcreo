@@ -671,3 +671,28 @@ test("Справочник в снимке промпта, локаль отчё
   assert.ok("items" in empty);
   assert.equal(empty.items.length, 0);
 });
+
+test("История приложения включает собственную очередь, изолирует соседнее приложение и другое пространство", async () => {
+  const { scoped } = await import("../server/db");
+  const queued = await go("jobs", params(["quality"]));
+  const history = (user: typeof actor, target: string) =>
+    scoped(user, (t) =>
+      read(
+        t,
+        user,
+        "app-history",
+        new URL("http://fixture/?q=job.queued&app=" + target),
+      ),
+    );
+  const timeline = await history(actor, appId);
+  assert.ok(
+    "items" in timeline &&
+      timeline.items.some((e: { subject: string }) => e.subject === queued.id),
+  );
+  const neighbor = await history(actor, second);
+  assert.ok(
+    "items" in neighbor &&
+      !neighbor.items.some((e: { subject: string }) => e.subject === queued.id),
+  );
+  await assert.rejects(history(other, appId), /не найдено/);
+});

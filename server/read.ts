@@ -106,10 +106,11 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
         and (${filter !== "missing"} or mq.id is null)
         and (${filter !== "without-nlp"} or (mq.id is not null and not mq.quality ? 'nlp'))
       order by ap.updated_at desc, ap.id limit ${size + 1} offset ${offset}`;
-  } else if (path === "materials")
+  } else if (path === "materials") {
+    const locale = params.get("locale") || "";
     rows =
-      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc limit ${size + 1} offset ${offset}`;
-  else if (path === "jobs")
+      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!locale} or m.locale=${locale}) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc,m.version desc,m.id desc limit ${size + 1} offset ${offset}`;
+  } else if (path === "jobs")
     rows =
       await t`select j.*,count(k.id)::int total,count(*) filter(where k.status='completed')::int done,count(*) filter(where k.status='failed')::int failed,count(*) filter(where k.status='cancelled')::int cancelled,count(*) filter(where k.status='running')::int running from visible_jobs j join tasks k on k.job_id=j.id where j.org_id=${org} group by j.id,j.org_id,j.author,j.name,j.request_key,j.created_at order by j.created_at desc limit ${size + 1} offset ${offset}`;
   else if (path === "tasks") {
@@ -124,10 +125,10 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
       await t`select * from visible_presets where org_id=${org} order by name limit ${size + 1} offset ${offset}`;
   else if (path === "notifications")
     rows =
-      await t`select n.*,r.user_id is not null as seen from visible_notifications n left join notification_reads r on r.notification_id=n.id and r.user_id=${a.id} where n.org_id=${org} order by n.created_at desc limit ${size + 1} offset ${offset}`;
+      await t`select n.*,r.user_id is not null as seen from visible_notifications n left join notification_reads r on r.notification_id=n.id and r.user_id=${a.id} where n.org_id=${org} and n.subject ilike ${search} order by n.created_at desc limit ${size + 1} offset ${offset}`;
   else if (path === "history")
     rows =
-      await t`select l.*,u.name author from visible_audit_logs l left join users u on u.id=l.actor where org_id=${org} order by l.id desc limit ${size + 1} offset ${offset}`;
+      await t`select l.*,u.name author from visible_audit_logs l left join users u on u.id=l.actor where l.org_id=${org} and (l.subject ilike ${search} or l.event ilike ${search} or u.name ilike ${search}) order by l.id desc limit ${size + 1} offset ${offset}`;
   else if (path === "members") {
     check(a.role === "administrator", 403, "Доступ администратора");
     rows =
@@ -172,7 +173,7 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
   else if (path === "app-history") {
     const app = await application(t, a, id.parse(appId));
     rows =
-      await t`select l.*,u.name author from audit_logs l join users u on u.id=l.actor where l.org_id=${org} and (l.detail->>'id'=${app.id} or l.detail->>'id' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'result' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'exportId' in (select id::text from exports where app_id=${app.id})) order by l.created_at desc limit ${size + 1} offset ${offset}`;
+      await t`select l.*,u.name author from audit_logs l join users u on u.id=l.actor where l.org_id=${org} and (l.detail->>'id'=${app.id} or l.detail->>'id' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'result' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'exportId' in (select id::text from exports where app_id=${app.id}) or (l.event in ('job.queued','job.retry','job.cancel') and exists(select 1 from tasks task join visible_jobs job on job.id=task.job_id where task.app_id=${app.id} and job.org_id=${org} and job.id::text in (l.subject,l.detail->>'job')))) and (l.subject ilike ${search} or l.event ilike ${search} or u.name ilike ${search}) order by l.id desc limit ${size + 1} offset ${offset}`;
   } else if (path === "brand-versions") {
     const b = await brand(t, a, id.parse(brandId));
     rows =

@@ -123,6 +123,7 @@ export function GeneralForm({
     [busy, setBusy] = useState(false),
     [invite, setInvite] = useState(""),
     [brand, setBrand] = useState(item?.brand_id || ""),
+    [uploadApp, setUploadApp] = useState(item?.app_id || ""),
     [files, setFiles] = useState<File[]>([]),
     [body, setBody] = useState(item?.body || ""),
     [uploadInfo, setUploadInfo] = useState("");
@@ -207,6 +208,7 @@ export function GeneralForm({
           for (const k of [
             "brand_id",
             "app_id",
+            "locale",
             "kind",
             "tags",
             "rights",
@@ -395,7 +397,10 @@ export function GeneralForm({
                 <SelectEntity
                   type="brands"
                   name="brand_id"
-                  onSelect={setBrand}
+                  onSelect={(id) => {
+                    setBrand(id);
+                    setUploadApp("");
+                  }}
                   defaultValue={brand}
                 />
               </Field>
@@ -404,8 +409,8 @@ export function GeneralForm({
               <Field title="Приложение">
                 <select
                   name="app_id"
-                  key={String(!!apps.data)}
-                  defaultValue={item?.app_id || ""}
+                  value={uploadApp}
+                  onChange={(e) => setUploadApp(e.target.value)}
                 >
                   <option value="">На уровне бренда</option>
                   {apps.data?.items.map((a) => (
@@ -425,6 +430,18 @@ export function GeneralForm({
                 </select>
               </Field>
             </div>
+            {uploadApp && (
+              <Field title="Локализация изображения">
+                <select key={uploadApp} name="locale" defaultValue="">
+                  <option value="">Для всех локалей</option>
+                  {apps.data?.items
+                    .find((a) => a.id === uploadApp)
+                    ?.locales.map((loc) => (
+                      <option key={loc}>{loc}</option>
+                    ))}
+                </select>
+              </Field>
+            )}
             <label
               className="drop"
               onDragOver={(e) => e.preventDefault()}

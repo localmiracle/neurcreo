@@ -186,7 +186,7 @@ export default function Studio() {
     }
   }, [toast]);
   const stats = useLoad<Dash>(me ? "dashboard?days=7" : null, rev);
-  const [page, id, tab] = route.split("/");
+  const [page, id, tab, routeLocale] = route.split("/");
   const active =
     page === "application"
       ? "applications"
@@ -243,7 +243,14 @@ export default function Studio() {
         id={id}
         tab={tab}
         ctx={ctx}
-        studio={(type, app) => <StudioView type={type} app={app} ctx={ctx} />}
+        studio={(type, app) => (
+          <StudioView
+            type={type}
+            app={app}
+            preferredLocale={routeLocale}
+            ctx={ctx}
+          />
+        )}
       />
     ) : page === "creative" || page === "aso" ? (
       <StudioView key={page} type={page} ctx={ctx} />

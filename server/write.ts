@@ -42,14 +42,31 @@ export async function upload(t: Tx, a: Actor, form: FormData) {
   const brandId = id.parse(form.get("brand_id")),
     appId = form.get("app_id") ? id.parse(form.get("app_id")) : null;
   const b = await brand(t, a, brandId);
-  if (appId)
-    check(
-      (await application(t, a, appId)).brand_id === b.id,
-      422,
-      "Неверный бренд",
-    );
+  const app = appId ? await application(t, a, appId) : null;
+  if (app) check(app.brand_id === b.id, 422, "Неверный бренд");
   const kind = z.enum(kinds).parse(form.get("kind") || "reference");
   if (kind === "reference") permit(a, roles.visual);
+  const parent = form.get("parent")
+    ? await material(t, a, id.parse(form.get("parent")))
+    : null;
+  const loc = form.get("locale")
+    ? locale.parse(form.get("locale"))
+    : parent?.locale || "";
+  if (parent)
+    check(
+      parent.brand_id === brandId &&
+        parent.app_id === appId &&
+        parent.kind === kind &&
+        parent.locale === loc,
+      422,
+      "Другая серия версий",
+    );
+  if (loc)
+    check(
+      app && (app.locales.includes(loc) || parent?.locale === loc),
+      422,
+      "Добавьте локаль в приложение",
+    );
   const file = form.get("file");
   check(file instanceof File, 422, "Выберите файл");
   const info = await imageFile(
@@ -62,7 +79,8 @@ export async function upload(t: Tx, a: Actor, form: FormData) {
     appId,
     kind,
     name: name.parse(form.get("name") || file.name),
-    parent: form.get("parent") ? id.parse(form.get("parent")) : undefined,
+    parent: parent?.id,
+    locale: loc,
     payload: {
       ...info,
       source: "upload",
@@ -216,6 +234,7 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
       brandId: old.brand_id,
       appId: old.kind === "reference" ? old.app_id : null,
       kind: "reference",
+      locale: old.kind === "reference" ? old.locale : "",
       name: x.name,
       parent: old.kind === "reference" ? old.id : undefined,
       payload: { ...old.payload, ...x, sourceId: old.id },

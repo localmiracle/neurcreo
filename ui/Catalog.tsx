@@ -1,4 +1,5 @@
 "use client";
+import { roles } from "@/lib/roles";
 import AsoPortfolio from "./AsoPortfolio";
 import AsoKnowledge from "./AsoKnowledge";
 import { useEffect, useState } from "react";
@@ -73,6 +74,8 @@ export default function Catalog({
       ctx.notify("Не удалось восстановить вид");
     }
   }
+  const historyView = type === "history" || type === "app-history";
+  const eventView = historyView || type === "notifications";
   const qualityHome = type === "quality" && !app && !brand;
   const analyze =
     type === "applications"
@@ -500,14 +503,22 @@ export default function Catalog({
                 )}
                 <b>{r.name}</b>
                 <small>
-                  {r.brand || r.profile?.category || label(r.kind) || r.package}
+                  {r.brand ||
+                    r.profile?.category ||
+                    (r.kind && label(r.kind)) ||
+                    r.package}
                 </small>
                 <Badge value={r.status || r.profile?.status} />
               </button>
             ))}
           </div>
         ) : (
-          <div className="table-scroll">
+          <div
+            className="table-scroll"
+            tabIndex={eventView ? 0 : undefined}
+            role={eventView ? "region" : undefined}
+            aria-label={eventView ? "События" : undefined}
+          >
             <table>
               <thead>
                 <tr>
@@ -525,13 +536,7 @@ export default function Catalog({
                       />
                     </th>
                   )}
-                  <th>
-                    {type === "history" ||
-                    type === "app-history" ||
-                    type === "notifications"
-                      ? "Событие"
-                      : "Название"}
-                  </th>
+                  <th>{eventView ? "Событие" : "Название"}</th>
                   {(type === "applications"
                     ? [
                         "Бренд",
@@ -548,7 +553,7 @@ export default function Catalog({
                       ]
                     : type === "brands"
                       ? ["Категория", "Приложения", "Версия"]
-                      : type === "history"
+                      : historyView
                         ? ["Объект", "Сотрудник", "Дата"]
                         : type === "notifications"
                           ? ["Дата", "Состояние"]
@@ -566,7 +571,7 @@ export default function Catalog({
                   ).map((h) => (
                     <th key={h}>{h}</th>
                   ))}
-                  <th />
+                  {!eventView && <th aria-label="Действия" />}
                 </tr>
               </thead>
               <tbody>
@@ -583,9 +588,7 @@ export default function Catalog({
                       </td>
                     )}
                     <td>
-                      {["history", "app-history", "notifications"].includes(
-                        type,
-                      ) ? (
+                      {eventView ? (
                         <b>
                           {r.subject && type === "notifications"
                             ? r.subject
@@ -651,7 +654,7 @@ export default function Catalog({
                         <td>{r.apps}</td>
                         <td>v{r.version}</td>
                       </>
-                    ) : ["history", "app-history"].includes(type) ? (
+                    ) : historyView ? (
                       <>
                         <td>{r.subject}</td>
                         <td>{r.author}</td>
@@ -689,10 +692,8 @@ export default function Catalog({
                         </td>
                       </>
                     )}
-                    <td>
-                      {!["notifications", "history", "app-history"].includes(
-                        type,
-                      ) && (
+                    {!eventView && (
+                      <td>
                         <button
                           className="icon"
                           title="Открыть"
@@ -700,8 +701,8 @@ export default function Catalog({
                         >
                           <ArrowUpRight size={14} />
                         </button>
-                      )}
-                    </td>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -795,22 +796,25 @@ export function ApplicationPage({
   return (
     <>
       <Head title={r.name} desc={r.package}>
-        <button onClick={() => ctx.action("application", r)}>
-          Редактировать
-        </button>
-        {["administrator", "manager"].includes(ctx.me.user.role) && (
-          <button
-            onClick={() =>
-              ctx.action("application", {
-                ...r,
-                id: "",
-                name: r.name + " (копия)",
-                package: "",
-              })
-            }
-          >
-            Создать на основе
-          </button>
+        {roles.manage.includes(ctx.me.user.role) && (
+          <>
+            <button onClick={() => ctx.action("application", r)}>
+              Редактировать
+            </button>
+
+            <button
+              onClick={() =>
+                ctx.action("application", {
+                  ...r,
+                  id: "",
+                  name: r.name + " (копия)",
+                  package: "",
+                })
+              }
+            >
+              Создать на основе
+            </button>
+          </>
         )}
         <button className="primary" onClick={() => ctx.action("exports", r)}>
           <FileDown size={15} />
@@ -845,7 +849,7 @@ export function ApplicationPage({
           {r.locales.map((l) => (
             <div className="flow" key={l}>
               <b>{l}</b>
-              <button onClick={() => nav("application/" + r.id + "/aso")}>
+              <button onClick={() => nav("application/" + r.id + "/aso/" + l)}>
                 Открыть редактор
               </button>
             </div>

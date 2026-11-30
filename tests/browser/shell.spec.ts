@@ -53,7 +53,9 @@ async function checkViewport(
   }
 }
 
-test("Вход, форматы, темы и язык до авторизации", async ({ page }) => {
+test("Вход, статичная обложка, темы и язык до авторизации", async ({
+  page,
+}) => {
   test.setTimeout(100000);
   await page.goto("/");
   await expect(
@@ -62,7 +64,7 @@ test("Вход, форматы, темы и язык до авторизации
   await expect
     .poll(() =>
       page
-        .locator(".proof-stage img")
+        .locator(".entry-cover img")
         .evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
     .toBeGreaterThan(0);
@@ -71,13 +73,11 @@ test("Вход, форматы, темы и язык до авторизации
       await page.getByRole("button", { name: "Сменить тему" }).click();
     for (const [w, h] of sizes) await checkViewport(page, "login", theme, w, h);
   }
-  const icon = page.getByRole("button", { name: "Иконка", exact: true });
-  await icon.focus();
-  await page.keyboard.press("Space");
-  await expect(icon).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".proof-name")).toContainText("512 × 512");
-  await page.getByRole("button", { name: "Скриншот", exact: true }).click();
-  await expect(page.locator(".proof-name")).toContainText("1080 × 1920");
+  await expect(page.locator("figure").getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".entry")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
   await page.getByLabel("Язык интерфейса").selectOption("en");
   await expect(
     page.getByRole("heading", { name: "Sign in to the studio" }),
@@ -160,6 +160,49 @@ test("Смена пространства, поиск, компактное ме
   await expect(
     page.getByRole("heading", { name: "Динамика производства" }),
   ).toBeVisible();
+  await expect(page.getByText("Приложений пока нет")).toBeVisible();
+  await checkViewport(page, "empty", "light", 1440, 900);
+  const brand = await (
+    await post("brands", {
+      name: "Атлас",
+      profile: { keywords: "маршруты, карта" },
+    })
+  ).json();
+  const rows = [
+    "Атлас маршрутов",
+    "Carnet de voyage",
+    "日本の散歩道",
+    "Полевой путеводитель по историческим кварталам Санкт-Петербурга",
+  ];
+  for (const [i, name] of rows.entries()) {
+    const app = await (
+      await post("applications", {
+        brand_id: brand.id,
+        name,
+        package: "test.nav.atlas" + i,
+        facts: "Карты маршрутов для прогулок",
+        locales: ["ru-RU", "en-US"],
+      })
+    ).json();
+    expect(app.id).toBeTruthy();
+    if (i === 0)
+      expect(
+        (
+          await post("metadata", {
+            app_id: app.id,
+            locale: "ru-RU",
+            fields: {
+              title: name,
+              short: "Карты маршрутов",
+              full: "Путеводитель по маршрутам прогулок.",
+              clarifications: [],
+            },
+          })
+        ).status(),
+      ).toBe(200);
+  }
+  await page.reload();
+  await expect(page.getByRole("link", { name: /日本の散歩道/ })).toBeVisible();
   for (const theme of ["light", "dark"]) {
     if (theme === "dark")
       await page.getByRole("button", { name: "Сменить тему" }).click();
@@ -179,6 +222,15 @@ test("Смена пространства, поиск, компактное ме
     await page.keyboard.press("Escape");
     await expect(menu).toBeFocused();
   }
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
+  await expect(page.locator(".overview .panel").first()).toHaveCSS(
+    "background-color",
+    "rgb(16, 16, 16)",
+  );
+  await page.getByRole("button", { name: "Меню", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Рабочее пространство" })
     .selectOption(other);
@@ -190,13 +242,14 @@ test("Смена пространства, поиск, компактное ме
         .then((v) => v.user.org_id),
     )
     .toBe(other);
-  await expect(page.locator(".desk-org-name")).toContainText("日本語");
+  await expect(
+    page.getByRole("dialog").locator(".desk-org-name"),
+  ).toContainText("日本語");
   await expect
     .poll(() =>
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
-  await page.getByRole("button", { name: "Меню", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByRole("link", { name: "Creative Studio", exact: true })
@@ -216,6 +269,7 @@ test("Смена пространства, поиск, компактное ме
   await expect(
     page.getByRole("navigation").getByRole("link", { name: "Бренды" }),
   ).toHaveAttribute("aria-current", "page");
+  await checkViewport(page, "compact", "dark", 1440, 900);
   await page.getByRole("button", { name: "Поиск", exact: true }).focus();
   await page.keyboard.press("Control+k");
   const search = page

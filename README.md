@@ -35,3 +35,5 @@ npm run dev
 - [AI-провайдеры](AI_PROVIDERS.md) и [правила качества](QUALITY_SCORING.md)
 - [Безопасность](SECURITY.md) и [развёртывание](DEPLOYMENT.md)
 
+
+[Справочник и требования ASO](ASO_MODULE.md) · [Дизайн-система](DESIGN.md) · [Браузерная приёмка и снимки](qa/ASO_ACCEPTANCE.md)

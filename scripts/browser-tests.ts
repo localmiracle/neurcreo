@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import postgres from "postgres";
-const base = process.env.DATABASE_URL;
+const base = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
 if (!base) throw new Error("DATABASE_URL required for browser tests");
 const schema = "browser_" + randomUUID().replaceAll("-", ""),
   db = postgres(base, { max: 1, onnotice: () => {} }),

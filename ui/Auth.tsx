@@ -1,7 +1,7 @@
 "use client";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import Image from "next/image";
+import EntryShowcase from "./EntryShowcase";
 import { api } from "@/lib/client";
 import { tr } from "@/lib/i18n";
 import { Brand, Field } from "./common";
@@ -145,21 +145,7 @@ export default function Auth({
           </div>
         </section>
       </div>
-      <figure className="entry-cover">
-        <Image
-          src="/art/atlas-ridge.webp"
-          alt={tr("Оранжевая палатка на заснеженном горном хребте")}
-          width={1122}
-          height={1402}
-          sizes="(max-width: 740px) 100vw, 55vw"
-          loading="eager"
-          fetchPriority="high"
-        />
-        <figcaption>
-          <strong>{tr("Атлас маршрутов")}</strong>
-          <span>{tr("Пример обложки приложения")}</span>
-        </figcaption>
-      </figure>
+      <EntryShowcase />
     </main>
   );
 }

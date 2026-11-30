@@ -6,10 +6,8 @@ export const uiLocale = (): UiLocale =>
     : "ru";
 const en: Record<string, string> = {
   "Вход в студию": "Sign in to the studio",
-  "Оранжевая палатка на заснеженном горном хребте":
-    "An orange tent on a snow-covered mountain ridge",
-  "Атлас маршрутов": "Trail Atlas",
-  "Пример обложки приложения": "Sample app artwork",
+  "Горный пейзаж, иконка с компасом и экран с картой тропы":
+    "A mountain landscape, compass icon and trail map screen",
   Библиотека: "Library",
   Обложка: "Feature graphic",
   "Язык интерфейса": "Interface language",

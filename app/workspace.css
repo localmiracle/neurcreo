@@ -208,6 +208,7 @@
   margin: 12px 12px 12px 0;
   border-radius: 12px;
   background: #292929;
+  container-type: size;
 }
 .entry-cover img {
   display: block;
@@ -218,30 +219,177 @@
   object-fit: cover;
   object-position: 58% 47%;
 }
-.entry-cover figcaption {
-  color: white;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: flex-start;
-  gap: 11px;
+.showcase-backdrop {
+  opacity: 0.28;
+  filter: saturate(0.4) blur(9px);
+  transform: scale(1.08);
+}
+.showcase-sheet {
+  --icon-edge: min(52cqw, 49cqh, 260px);
+  --phone-height: min(78cqh, 145cqw, 644px);
   position: absolute;
-  inset: auto 0 0;
-  padding: clamp(24px, 3.3vw, 68px);
-  padding-top: 85px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.69));
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #252723;
 }
-.entry-cover strong {
-  max-width: 11ch;
-  text-wrap: balance;
-  font-size: clamp(48px, 5.9vw, 112px);
-  font-weight: 550;
-  line-height: 0.95;
-  letter-spacing: -0.04em;
+.showcase-icon,
+.showcase-map,
+.showcase-phone {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
-.entry-cover figcaption span {
-  font-size: 13px;
-  color: #fff;
+.showcase-icon {
+  background: #e96537;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.showcase-map {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 40%;
+  background: #eee9dc;
+}
+.showcase-phone {
+  inset: 0;
+  border: clamp(3px, 0.63cqh, 6px) solid #20211f;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #fff5;
+}
+.showcase-phone i,
+.showcase-phone b {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 100px;
+  background: #242520;
+}
+.showcase-phone i {
+  top: 2.2%;
+  width: 20%;
+  height: 1.55%;
+}
+.showcase-phone b {
+  bottom: 1.6%;
+  width: 29%;
+  height: 0.85%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .entry-cover {
+    --showcase-duration: 4.9s;
+    --play: paused;
+  }
+  .entry-cover[data-running="true"] {
+    --play: running;
+  }
+  .showcase-sheet,
+  .showcase-photo,
+  .showcase-icon,
+  .showcase-map,
+  .showcase-route,
+  .showcase-phone {
+    animation-duration: var(--showcase-duration);
+    animation-timing-function: cubic-bezier(0.44, 0, 0.18, 1);
+    animation-iteration-count: 1;
+    animation-fill-mode: both;
+    animation-play-state: var(--play);
+  }
+  .showcase-route {
+    animation-name: showcase-route;
+    stroke-dasharray: 1;
+  }
+  .showcase-sheet {
+    animation-name: showcase-format;
+  }
+  .showcase-photo {
+    animation-name: showcase-photo;
+  }
+  .showcase-icon {
+    animation-name: showcase-icon;
+  }
+  .showcase-map,
+  .showcase-phone {
+    animation-name: showcase-preview;
+  }
+}
+@keyframes showcase-route {
+  0%,
+  82% {
+    stroke-dashoffset: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes showcase-format {
+  0%,
+  29% {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    box-shadow: 0 0 0 0 transparent;
+  }
+  45%,
+  71% {
+    width: var(--icon-edge);
+    height: var(--icon-edge);
+    border-radius: calc(var(--icon-edge) * 0.22);
+    box-shadow: 0 15px 38px #0004;
+  }
+  91%,
+  100% {
+    width: calc(var(--phone-height) * 0.5625);
+    height: var(--phone-height);
+    border-radius: calc(var(--phone-height) * 0.057);
+    box-shadow:
+      0 16px 42px #0006,
+      0 0 0 1px #ffffff42;
+  }
+}
+@keyframes showcase-photo {
+  0%,
+  71% {
+    height: 100%;
+    object-position: 58% 47%;
+  }
+  91%,
+  100% {
+    height: 61%;
+    object-position: 60% 45%;
+  }
+}
+@keyframes showcase-icon {
+  0%,
+  34% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+  45%,
+  71% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+@keyframes showcase-preview {
+  0%,
+  76% {
+    opacity: 0;
+  }
+  92%,
+  100% {
+    opacity: 1;
+  }
 }
 .desk {
   --rail-width: 236px;
@@ -765,20 +913,6 @@
     margin: 0 12px 12px;
     min-height: 215px;
     max-height: 420px;
-  }
-  .entry-cover img {
-    object-position: 56% 47%;
-  }
-  .entry-cover figcaption {
-    gap: 5px;
-    padding: 45px 21px 18px;
-  }
-  .entry-cover strong {
-    font-size: 34px;
-    max-width: 100%;
-  }
-  .entry-cover figcaption span {
-    font-size: 12px;
   }
 }
 .overview .pagehead {

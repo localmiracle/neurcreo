@@ -1,15 +1,771 @@
-'use client';
-import {useState} from 'react';import {Plus,Search,Grid2X2,List,Image as ImageIcon,Upload,ArrowUpRight,Smartphone,Box,FileDown,FileText,Filter} from 'lucide-react';import {type Entity,type Context,type Page,api,useLoad,nav,date,label,query,fileUrl} from '@/lib/client';import {Badge,Empty,Head,Loading,Pager,Panel} from './common';
-export default function Catalog({type,ctx,app,brand}:{type:string,ctx:Context,app?:string,brand?:string}){const [search,setSearch]=useState(''),[status,setStatus]=useState(''),[brandFilter,setBrandFilter]=useState(brand||''),[page,setPage]=useState(1),[grid,setGrid]=useState(type==='assets'),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState('');
-const path=({assets:'materials',reviews:'materials',quality:'materials'} as Record<string,string>)[type]||type;const state=useLoad<Page>(query(path,{q:search,status:type==='reviews'?status||'pending':status,kind:type==='assets'?'visual':type==='quality'?'metadata':'',app,brand:brandFilter,page}),ctx.revision),brands=useLoad<Page>(type==='applications'?'brands?size=100':null,ctx.revision);
-const manage=['administrator','manager'].includes(ctx.me.user.role),visual=['administrator','manager','designer','operator'].includes(ctx.me.user.role),text=['administrator','manager','aso'].includes(ctx.me.user.role);
-const rows=state.data?.items||[],act=(r:Entity)=>type==='applications'?nav('application/'+r.id):type==='brands'?nav('brand/'+r.id):type==='knowledge'?ctx.action('knowledge',r):['assets','reviews','quality'].includes(type)?ctx.action('detail',r):undefined;
-const tool=(mode:string,title:string,Icon=Plus)=><button className="primary" onClick={()=>ctx.action(mode,app||brand?{app_id:app,brand_id:brand} as Entity:undefined)}><Icon size={15}/>{title}</button>;
-const changeStatus=async(decision:string)=>{try{await api('review',{ids:selected,decision});setSelected([]);ctx.refresh()}catch(e){setError((e as Error).message)}};
-function choose(id:string){setSelected(selected.includes(id)?selected.filter(v=>v!==id):[...selected,id])}
-return <>{!app&&!brand&&<Head title={label(type)} desc={({applications:'Каталог приложений и локализаций Google Play',brands:'Визуальные и семантические профили команды',assets:'Референсы, исходники и версии креативов',quality:'Технические ограничения, семантика и уникальность',reviews:'Проверка и утверждение отдельных версий',knowledge:'Источники и инструкции для генерации',history:'Журнал изменений рабочего пространства',notifications:'События согласования материалов'} as Record<string,string>)[type]}>{type==='applications'&&manage&&<><button onClick={()=>ctx.action('import')}><Upload size={15}/> Импорт CSV</button>{tool('application','Создать приложение')}</>}{type==='brands'&&manage&&tool('brand','Создать бренд')}{type==='assets'&&visual&&tool('upload','Загрузить',Upload)}{type==='knowledge'&&text&&tool('knowledge','Добавить документ')}{type==='notifications'&&<button onClick={async()=>{await api('notifications',{});ctx.refresh()}}>Отметить прочитанными</button>}</Head>}
-<section className="panel"><div className="toolbar"><div className="searchbox"><Search size={15}/><input aria-label="Поиск по разделу" placeholder="Поиск в разделе" value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}}/></div>{['assets','applications','quality','reviews'].includes(type)&&<label className="filter"><Filter size={13}/><select aria-label="Статус" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);setSelected([])}}><option value="">{type==='reviews'?'На согласовании':'Все статусы'}</option>{(type==='applications'?['active','preparation','archived']:['draft','generated','pending','approved','rejected','changes']).map(s=><option key={s} value={s}>{label(s)}</option>)}</select></label>}{brands.data&&<select aria-label="Фильтр брендов" value={brandFilter} onChange={e=>{setBrandFilter(e.target.value);setPage(1)}}><option value="">Все бренды</option>{brands.data.items.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select>}{(app||brand)&&type==='assets'&&visual&&tool('upload','Загрузить',Upload)}{['applications','assets','brands'].includes(type)&&<div className="seg right"><button aria-label="Таблица" className={!grid?'on':''} onClick={()=>setGrid(false)}><List size={15}/></button><button aria-label="Карточки" className={grid?'on':''} onClick={()=>setGrid(true)}><Grid2X2 size={15}/></button></div>}</div>
-{(type==='reviews'||type==='quality')&&selected.length>0&&<div className="bulk">Выбрано {selected.length}<button onClick={()=>changeStatus(type==='reviews'?'approved':'pending')}>{type==='reviews'?'Утвердить':'На согласование'}</button><button onClick={()=>setSelected([])}>Снять выбор</button></div>}{error&&<p className="alert">{error}</p>}
-{!state.data?<Loading error={state.error}/>:!rows.length?<Empty title={search||status?'Совпадений нет':type==='reviews'?'Очередь согласования пуста':'Записей пока нет'} text={type==='reviews'?'Отправьте версию материала на проверку из редактора.':type==='quality'?'Отчёт появится после сохранения метаданных.':undefined}/>:grid?<div className="cards">{rows.map(r=><button key={r.id} className="record-card" onClick={()=>act(r)}>{type==='assets'?<div className="thumb"><img alt={r.name} loading="lazy" src={fileUrl(r.id,true)}/></div>:<span className="tile">{type==='brands'?<Box/>:<Smartphone/>}</span>}<b>{r.name}</b><small>{r.brand||r.profile?.category||label(r.kind)||r.package}</small><Badge value={r.status||r.profile?.status}/></button>)}</div>:<div className="table-scroll"><table><thead><tr>{(type==='reviews'||type==='quality')&&<th><input type="checkbox" aria-label="Выбрать страницу" checked={rows.every(r=>selected.includes(r.id))} onChange={e=>setSelected(e.target.checked?rows.map(r=>r.id):[])}/></th>}<th>{type==='history'||type==='notifications'?'Событие':'Название'}</th>{(type==='applications'?['Бренд','Локали','Креативы','Статус']:type==='brands'?['Категория','Приложения','Версия']:type==='history'?['Объект','Сотрудник','Дата']:type==='notifications'?['Дата','Состояние']:type==='knowledge'?['Тип','Версия','Источник']:type==='quality'?['Приложение','Локаль','Оценка','Нарушения','Google NLP']:['Бренд','Тип','Версия','Статус']).map(h=><th key={h}>{h}</th>)}<th/></tr></thead><tbody>{rows.map(r=><tr key={r.id}>{(type==='reviews'||type==='quality')&&<td><input type="checkbox" aria-label={'Выбрать '+r.name} checked={selected.includes(r.id)} onChange={()=>choose(r.id)}/></td>}<td>{['history','notifications'].includes(type)?<b>{r.subject&&type==='notifications'?r.subject:label(r.event)}</b>:<button className="table-name" onClick={()=>act(r)}>{type==='assets'?<img src={fileUrl(r.id,true)} alt="" loading="lazy"/>:type==='applications'?<Smartphone size={16}/>:type==='knowledge'?<FileText size={16}/>:null}<span>{r.name||r.title}{r.package&&<small>{r.package}</small>}</span></button>}</td>{type==='applications'?<><td>{r.brand}</td><td>{r.translations} / {r.locales.length}</td><td>{r.assets}</td><td><Badge value={r.status}/></td></>:type==='brands'?<><td>{r.profile.category||'—'}</td><td>{r.apps}</td><td>v{r.version}</td></>:type==='history'?<><td>{r.subject}</td><td>{r.author}</td><td>{date(r.created_at)}</td></>:type==='notifications'?<><td>{date(r.created_at)}</td><td>{r.seen?'Прочитано':'Новое'}</td></>:type==='knowledge'?<><td>{r.category}</td><td>v{r.version}</td><td>{r.source||'—'}</td></>:type==='quality'?<><td>{r.app}</td><td>{r.locale}</td><td>{r.quality.points} / {r.quality.available} · частичная</td><td>{r.quality.issues.length}</td><td>{r.quality.nlp?'Есть отчёт':'—'}</td></>:<><td>{r.brand}</td><td>{label(r.kind)}</td><td>v{r.version}</td><td><Badge value={r.status}/></td></>}<td>{!['notifications','history'].includes(type)&&<button className="icon" title="Открыть" onClick={()=>act(r)}><ArrowUpRight size={14}/></button>}</td></tr>)}</tbody></table></div>}<Pager page={page} more={!!state.data?.more} set={setPage}/></section></>}
-export function BrandPage({id,ctx}:{id:string,ctx:Context}){const st=useLoad<Entity>('brand?id='+id,ctx.revision);if(!st.data)return <Loading error={st.error}/>;const b=st.data;return <><Head title={b.name} desc={'Профиль бренда · v'+b.version}><button onClick={()=>ctx.action('brand',b)}>Редактировать</button></Head><div className="two"><Panel title="Визуальный профиль"><p className="inset">{b.profile.style||'Стиль пока не задан'}</p></Panel><Panel title="Семантический профиль"><p className="inset">{b.profile.keywords||'Ключевые фразы пока не заданы'}</p></Panel></div><h2 className="subhead">Референсы и ассеты</h2><Catalog type="assets" ctx={ctx} brand={id}/><h2 className="subhead">Приложения бренда</h2><Catalog type="applications" ctx={ctx} brand={id}/></>}
-export function ApplicationPage({id,tab,ctx,studio}:{id:string,tab:string,ctx:Context,studio:(type:string,app:Entity)=>React.ReactNode}){const st=useLoad<Entity>('application?app='+id,ctx.revision);if(!st.data)return <Loading error={st.error}/>;const r=st.data;return <><Head title={r.name} desc={r.package}><button onClick={()=>ctx.action('application',r)}>Редактировать</button><button className="primary" onClick={()=>ctx.action('exports',r)}><FileDown size={15}/>Экспорт</button></Head><div className="tabs">{Object.entries({overview:'Обзор',creative:'Креативы',aso:'Метаданные',quality:'Отчёты',assets:'Ассеты',reviews:'Согласование'}).map(([k,v])=><button key={k} className={(tab||'overview')===k?'on':''} onClick={()=>nav('application/'+id+'/'+k)}>{v}</button>)}</div>{tab==='creative'||tab==='aso'?studio(tab,r):['quality','assets','reviews'].includes(tab)?<Catalog key={tab} type={tab} ctx={ctx} app={id} brand={r.brand_id}/>:<div className="two"><Panel title="Подтверждённая функциональность"><p className="inset preserve">{r.facts}</p></Panel><Panel title="Параметры листинга"><dl className="props"><dt>Статус</dt><dd><Badge value={r.status}/></dd><dt>Категория</dt><dd>{r.category||'—'}</dd><dt>Локализации</dt><dd>{r.locales.join(', ')}</dd><dt>Бренд</dt><dd><button className="link" onClick={()=>nav('brand/'+r.brand_id)}>Открыть профиль</button></dd></dl></Panel></div>}</>}
+"use client";
+import { useState } from "react";
+import {
+  Plus,
+  Search,
+  Grid2X2,
+  List,
+  Upload,
+  ArrowUpRight,
+  Smartphone,
+  Box,
+  FileDown,
+  FileText,
+  Filter,
+} from "lucide-react";
+import {
+  type Entity,
+  type Context,
+  type Page,
+  api,
+  useLoad,
+  nav,
+  date,
+  label,
+  query,
+  fileUrl,
+} from "@/lib/client";
+import { Badge, Empty, Head, Loading, Pager, Panel } from "./common";
+export default function Catalog({
+  type,
+  ctx,
+  app,
+  brand,
+}: {
+  type: string;
+  ctx: Context;
+  app?: string;
+  brand?: string;
+}) {
+  const [search, setSearch] = useState(""),
+    [status, setStatus] = useState(""),
+    [brandFilter, setBrandFilter] = useState(brand || ""),
+    [page, setPage] = useState(1),
+    [grid, setGrid] = useState(type === "assets"),
+    [selected, setSelected] = useState<string[]>([]),
+    [error, setError] = useState("");
+  const [extra, setExtra] = useState<Record<string, string>>({});
+  const viewKey =
+    "studio-view:" + ctx.me.user.id + ":" + ctx.me.user.org_id + ":" + type;
+  function saveView() {
+    localStorage.setItem(
+      viewKey,
+      JSON.stringify({ search, status, brandFilter, grid, extra }),
+    );
+    ctx.notify("Вид сохранён");
+  }
+  function loadView() {
+    try {
+      const v = JSON.parse(localStorage.getItem(viewKey) || "null");
+      if (!v) {
+        ctx.notify("Сначала сохраните текущий вид");
+        return;
+      }
+      setSearch(v.search);
+      setStatus(v.status);
+      setBrandFilter(brand || v.brandFilter);
+      setGrid(v.grid);
+      setExtra(v.extra || {});
+      setPage(1);
+    } catch {
+      ctx.notify("Не удалось восстановить вид");
+    }
+  }
+  const path =
+    (
+      {
+        assets: "materials",
+        versions: "materials",
+        reviews: "materials",
+        quality: "materials",
+      } as Record<string, string>
+    )[type] || type;
+  const state = useLoad<Page>(
+      query(path, {
+        ...extra,
+        q: search,
+        status: type === "reviews" ? status || "pending" : status,
+        kind:
+          type === "assets" ? "visual" : type === "quality" ? "metadata" : "",
+        app,
+        brand: brandFilter,
+        page,
+      }),
+      ctx.revision,
+    ),
+    brands = useLoad<Page>(
+      type === "applications" ? "brands?size=100" : null,
+      ctx.revision,
+    );
+  const manage = ["administrator", "manager"].includes(ctx.me.user.role),
+    visual = ["administrator", "manager", "designer", "operator"].includes(
+      ctx.me.user.role,
+    ),
+    text = ["administrator", "manager", "aso"].includes(ctx.me.user.role);
+  const rows = state.data?.items || [],
+    act = (r: Entity) =>
+      type === "applications"
+        ? nav("application/" + r.id)
+        : type === "brands"
+          ? nav("brand/" + r.id)
+          : type === "knowledge"
+            ? ctx.action("knowledge", r)
+            : ["assets", "reviews", "quality", "versions"].includes(type)
+              ? ctx.action("detail", r)
+              : undefined;
+  const tool = (mode: string, title: string, Icon = Plus) => (
+    <button
+      className="primary"
+      onClick={() =>
+        ctx.action(
+          mode,
+          app || brand
+            ? ({ app_id: app, brand_id: brand } as Entity)
+            : undefined,
+        )
+      }
+    >
+      <Icon size={15} />
+      {title}
+    </button>
+  );
+  const changeStatus = async (decision: string) => {
+    try {
+      await api("review", { ids: selected, decision });
+      setSelected([]);
+      ctx.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  function choose(id: string) {
+    setSelected(
+      selected.includes(id)
+        ? selected.filter((v) => v !== id)
+        : [...selected, id],
+    );
+  }
+  return (
+    <>
+      {!app && !brand && (
+        <Head
+          title={label(type)}
+          desc={
+            (
+              {
+                applications: "Каталог приложений и локализаций Google Play",
+                brands: "Визуальные и семантические профили команды",
+                assets: "Референсы, исходники и версии креативов",
+                quality: "Технические ограничения, семантика и уникальность",
+                reviews: "Проверка и утверждение отдельных версий",
+                knowledge: "Источники и инструкции для генерации",
+                history: "Журнал изменений рабочего пространства",
+                notifications: "События согласования материалов",
+              } as Record<string, string>
+            )[type]
+          }
+        >
+          {type === "applications" && manage && (
+            <>
+              <button onClick={() => ctx.action("import")}>
+                <Upload size={15} /> Импорт CSV
+              </button>
+              {tool("application", "Создать приложение")}
+            </>
+          )}
+          {type === "brands" && manage && tool("brand", "Создать бренд")}
+          {type === "assets" && visual && tool("upload", "Загрузить", Upload)}
+          {type === "knowledge" &&
+            text &&
+            tool("knowledge", "Добавить документ")}
+          {type === "notifications" && (
+            <button
+              onClick={async () => {
+                await api("notifications", {});
+                ctx.refresh();
+              }}
+            >
+              Отметить прочитанными
+            </button>
+          )}
+        </Head>
+      )}
+      <section className="panel">
+        <div className="toolbar">
+          <div className="searchbox">
+            <Search size={15} />
+            <input
+              aria-label="Поиск по разделу"
+              placeholder="Поиск в разделе"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          {["assets", "applications", "quality", "reviews"].includes(type) && (
+            <label className="filter">
+              <Filter size={13} />
+              <select
+                aria-label="Статус"
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setPage(1);
+                  setSelected([]);
+                }}
+              >
+                <option value="">
+                  {type === "reviews" ? "На согласовании" : "Все статусы"}
+                </option>
+                {(type === "applications"
+                  ? ["active", "preparation", "archived"]
+                  : [
+                      "draft",
+                      "generated",
+                      "pending",
+                      "approved",
+                      "rejected",
+                      "changes",
+                    ]
+                ).map((s) => (
+                  <option key={s} value={s}>
+                    {label(s)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {type === "applications" && (
+            <details className="filter-extra">
+              <summary>Ещё фильтры</summary>
+              <div className="two">
+                {[
+                  ["locale", "Локаль"],
+                  ["market", "Рынок"],
+                  ["owner", "Ответственный"],
+                  ["category", "Категория"],
+                ].map(([k, l]) => (
+                  <label className="field" key={k}>
+                    {l}
+                    <input
+                      value={extra[k] || ""}
+                      onChange={(e) => {
+                        setExtra({ ...extra, [k]: e.target.value });
+                        setPage(1);
+                      }}
+                    />
+                  </label>
+                ))}
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={extra.errors === "1"}
+                    onChange={(e) => {
+                      setExtra({
+                        ...extra,
+                        errors: e.target.checked ? "1" : "",
+                      });
+                      setPage(1);
+                    }}
+                  />
+                  Есть ошибки
+                </label>
+              </div>
+            </details>
+          )}
+          {brands.data && (
+            <select
+              aria-label="Фильтр брендов"
+              value={brandFilter}
+              onChange={(e) => {
+                setBrandFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Все бренды</option>
+              {brands.data.items.map((b) => (
+                <option value={b.id} key={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {(app || brand) &&
+            type === "assets" &&
+            visual &&
+            tool("upload", "Загрузить", Upload)}
+          {["applications", "assets", "brands"].includes(type) && (
+            <div className="actions right">
+              <button
+                title="Сохранить вид"
+                aria-label="Сохранить вид"
+                onClick={saveView}
+              >
+                <FileDown size={14} />
+              </button>
+              <button
+                title="Восстановить вид"
+                aria-label="Восстановить вид"
+                onClick={loadView}
+              >
+                <Filter size={14} />
+              </button>
+              <div className="seg">
+                <button
+                  aria-label="Таблица"
+                  className={!grid ? "on" : ""}
+                  onClick={() => setGrid(false)}
+                >
+                  <List size={15} />
+                </button>
+                <button
+                  aria-label="Карточки"
+                  className={grid ? "on" : ""}
+                  onClick={() => setGrid(true)}
+                >
+                  <Grid2X2 size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        {(type === "reviews" || type === "quality") && selected.length > 0 && (
+          <div className="bulk">
+            Выбрано {selected.length}
+            <button
+              onClick={() =>
+                changeStatus(type === "reviews" ? "approved" : "pending")
+              }
+            >
+              {type === "reviews" ? "Утвердить" : "На согласование"}
+            </button>
+            <button onClick={() => setSelected([])}>Снять выбор</button>
+          </div>
+        )}
+        {error && <p className="alert">{error}</p>}
+        {!state.data ? (
+          <Loading error={state.error} />
+        ) : !rows.length ? (
+          <Empty
+            title={
+              search || status
+                ? "Совпадений нет"
+                : type === "reviews"
+                  ? "Очередь согласования пуста"
+                  : "Записей пока нет"
+            }
+            text={
+              type === "reviews"
+                ? "Отправьте версию материала на проверку из редактора."
+                : type === "quality"
+                  ? "Отчёт появится после сохранения метаданных."
+                  : undefined
+            }
+          />
+        ) : grid ? (
+          <div className="cards">
+            {rows.map((r) => (
+              <button key={r.id} className="record-card" onClick={() => act(r)}>
+                {type === "assets" ? (
+                  <div className="thumb">
+                    <img
+                      alt={r.name}
+                      loading="lazy"
+                      src={fileUrl(r.id, true)}
+                    />
+                  </div>
+                ) : (
+                  <span className="tile">
+                    {type === "brands" ? <Box /> : <Smartphone />}
+                  </span>
+                )}
+                <b>{r.name}</b>
+                <small>
+                  {r.brand || r.profile?.category || label(r.kind) || r.package}
+                </small>
+                <Badge value={r.status || r.profile?.status} />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {(type === "reviews" || type === "quality") && (
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Выбрать страницу"
+                        checked={rows.every((r) => selected.includes(r.id))}
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked ? rows.map((r) => r.id) : [],
+                          )
+                        }
+                      />
+                    </th>
+                  )}
+                  <th>
+                    {type === "history" ||
+                    type === "app-history" ||
+                    type === "notifications"
+                      ? "Событие"
+                      : "Название"}
+                  </th>
+                  {(type === "applications"
+                    ? [
+                        "Бренд",
+                        "Локали",
+                        "Креативы",
+                        "Статус",
+                        "Платформа",
+                        "Категория",
+                        "Оценка",
+                        "Google NLP",
+                        "Согласование",
+                        "Ответственный",
+                        "Обновлено",
+                      ]
+                    : type === "brands"
+                      ? ["Категория", "Приложения", "Версия"]
+                      : type === "history"
+                        ? ["Объект", "Сотрудник", "Дата"]
+                        : type === "notifications"
+                          ? ["Дата", "Состояние"]
+                          : type === "knowledge"
+                            ? ["Тип", "Версия", "Источник"]
+                            : type === "quality"
+                              ? [
+                                  "Приложение",
+                                  "Локаль",
+                                  "Оценка",
+                                  "Нарушения",
+                                  "Google NLP",
+                                ]
+                              : ["Бренд", "Тип", "Версия", "Статус"]
+                  ).map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    {(type === "reviews" || type === "quality") && (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={"Выбрать " + r.name}
+                          checked={selected.includes(r.id)}
+                          onChange={() => choose(r.id)}
+                        />
+                      </td>
+                    )}
+                    <td>
+                      {["history", "app-history", "notifications"].includes(
+                        type,
+                      ) ? (
+                        <b>
+                          {r.subject && type === "notifications"
+                            ? r.subject
+                            : label(r.event)}
+                        </b>
+                      ) : (
+                        <button className="table-name" onClick={() => act(r)}>
+                          {type === "assets" ? (
+                            <img
+                              src={fileUrl(r.id, true)}
+                              alt=""
+                              loading="lazy"
+                            />
+                          ) : type === "applications" ? (
+                            r.cover_id ? (
+                              <img alt="" src={fileUrl(r.cover_id, true)} />
+                            ) : (
+                              <Smartphone size={16} />
+                            )
+                          ) : type === "knowledge" ? (
+                            <FileText size={16} />
+                          ) : null}
+                          <span>
+                            {r.name || r.title}
+                            {r.package && <small>{r.package}</small>}
+                          </span>
+                        </button>
+                      )}
+                    </td>
+                    {type === "applications" ? (
+                      <>
+                        <td>{r.brand}</td>
+                        <td>
+                          {r.translations} / {r.locales.length}
+                        </td>
+                        <td>{r.assets}</td>
+                        <td>
+                          <Badge value={r.status} />
+                        </td>
+                        <td>Android</td>
+                        <td>{r.category || "—"}</td>
+                        <td>
+                          {r.latest_quality
+                            ? r.latest_quality.points +
+                              " / " +
+                              r.latest_quality.available
+                            : "—"}
+                        </td>
+                        <td>{r.latest_quality?.nlp ? "Есть отчёт" : "—"}</td>
+                        <td>
+                          {r.latest_status ? (
+                            <Badge value={r.latest_status} />
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>{r.owner_name || "—"}</td>
+                        <td>{date(r.updated_at)}</td>
+                      </>
+                    ) : type === "brands" ? (
+                      <>
+                        <td>{r.profile.category || "—"}</td>
+                        <td>{r.apps}</td>
+                        <td>v{r.version}</td>
+                      </>
+                    ) : ["history", "app-history"].includes(type) ? (
+                      <>
+                        <td>{r.subject}</td>
+                        <td>{r.author}</td>
+                        <td>{date(r.created_at)}</td>
+                      </>
+                    ) : type === "notifications" ? (
+                      <>
+                        <td>{date(r.created_at)}</td>
+                        <td>{r.seen ? "Прочитано" : "Новое"}</td>
+                      </>
+                    ) : type === "knowledge" ? (
+                      <>
+                        <td>{r.category}</td>
+                        <td>v{r.version}</td>
+                        <td>{r.source || "—"}</td>
+                      </>
+                    ) : type === "quality" ? (
+                      <>
+                        <td>{r.app}</td>
+                        <td>{r.locale}</td>
+                        <td>
+                          {r.quality.points} / {r.quality.available}{" "}
+                          {r.quality.partial ? "· частичная" : ""}
+                        </td>
+                        <td>{r.quality.issues.length}</td>
+                        <td>{r.quality.nlp ? "Есть отчёт" : "—"}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td>{r.brand}</td>
+                        <td>{label(r.kind)}</td>
+                        <td>v{r.version}</td>
+                        <td>
+                          <Badge value={r.status} />
+                        </td>
+                      </>
+                    )}
+                    <td>
+                      {!["notifications", "history", "app-history"].includes(
+                        type,
+                      ) && (
+                        <button
+                          className="icon"
+                          title="Открыть"
+                          onClick={() => act(r)}
+                        >
+                          <ArrowUpRight size={14} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={page} more={!!state.data?.more} set={setPage} />
+      </section>
+    </>
+  );
+}
+export function BrandPage({ id, ctx }: { id: string; ctx: Context }) {
+  const [page, setPage] = useState(1);
+  const keys = useLoad<{
+    items: {
+      id: string;
+      keyword: string;
+      locale: string;
+      cluster: string;
+      priority: number;
+    }[];
+    more: boolean;
+  }>("keywords?brand=" + id + "&page=" + page, ctx.revision);
+  const versions = useLoad<Page>("brand-versions?brand=" + id, ctx.revision);
+  const st = useLoad<Entity>("brand?id=" + id, ctx.revision);
+  if (!st.data) return <Loading error={st.error} />;
+  const b = st.data;
+  return (
+    <>
+      <Head title={b.name} desc={"Профиль бренда · v" + b.version}>
+        <button onClick={() => ctx.action("brand", b)}>Редактировать</button>
+      </Head>
+      <div className="two">
+        <Panel title="Визуальный профиль">
+          <p className="inset">{b.profile.style || "Стиль пока не задан"}</p>
+        </Panel>
+        <Panel title="Семантический профиль">
+          <p className="inset">
+            {b.profile.keywords || "Ключевые фразы пока не заданы"}
+          </p>
+        </Panel>
+      </div>
+      <h2 className="subhead">Ключевые фразы</h2>
+      <section className="panel inset">
+        <button onClick={() => ctx.action("keywords", b)}>
+          Импорт TXT, CSV, JSON
+        </button>
+        {keys.data?.items.map((k) => (
+          <div className="flow" key={k.id}>
+            <b>{k.keyword}</b>
+            <span>
+              {k.locale} · {k.cluster}
+            </span>
+            <small>{k.priority}</small>
+          </div>
+        ))}
+        <Pager page={page} set={setPage} more={!!keys.data?.more} />
+      </section>
+      <h2 className="subhead">Референсы и ассеты</h2>
+      <Catalog type="assets" ctx={ctx} brand={id} />
+      <details className="panel inset">
+        <summary>История профиля бренда</summary>
+        {versions.data?.items.map((v) => (
+          <details key={v.version}>
+            <summary>
+              v{v.version} · {v.author} · {date(v.created_at)}
+            </summary>
+            <pre>{JSON.stringify(v.profile, null, 2)}</pre>
+          </details>
+        ))}
+      </details>
+      <h2 className="subhead">Приложения бренда</h2>
+      <Catalog type="applications" ctx={ctx} brand={id} />
+    </>
+  );
+}
+export function ApplicationPage({
+  id,
+  tab,
+  ctx,
+  studio,
+}: {
+  id: string;
+  tab: string;
+  ctx: Context;
+  studio: (type: string, app: Entity) => React.ReactNode;
+}) {
+  const st = useLoad<Entity>("application?app=" + id, ctx.revision);
+  if (!st.data) return <Loading error={st.error} />;
+  const r = st.data;
+  return (
+    <>
+      <Head title={r.name} desc={r.package}>
+        <button onClick={() => ctx.action("application", r)}>
+          Редактировать
+        </button>
+        {["administrator", "manager"].includes(ctx.me.user.role) && (
+          <button
+            onClick={() =>
+              ctx.action("application", {
+                ...r,
+                id: "",
+                name: r.name + " (копия)",
+                package: "",
+              })
+            }
+          >
+            Создать на основе
+          </button>
+        )}
+        <button className="primary" onClick={() => ctx.action("exports", r)}>
+          <FileDown size={15} />
+          Экспорт
+        </button>
+      </Head>
+      <div className="tabs">
+        {Object.entries({
+          overview: "Обзор",
+          creative: "Креативы",
+          aso: "Метаданные",
+          quality: "Отчёты",
+          assets: "Ассеты",
+          reviews: "Согласование",
+          localizations: "Локализации",
+          versions: "Версии",
+          "app-history": "История",
+        }).map(([k, v]) => (
+          <button
+            key={k}
+            className={(tab || "overview") === k ? "on" : ""}
+            onClick={() => nav("application/" + id + "/" + k)}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      {tab === "creative" || tab === "aso" ? (
+        studio(tab, r)
+      ) : tab === "localizations" ? (
+        <Panel title="Целевые локали">
+          {r.locales.map((l) => (
+            <div className="flow" key={l}>
+              <b>{l}</b>
+              <button onClick={() => nav("application/" + r.id + "/aso")}>
+                Открыть редактор
+              </button>
+            </div>
+          ))}
+        </Panel>
+      ) : ["quality", "assets", "reviews", "versions", "app-history"].includes(
+          tab,
+        ) ? (
+        <Catalog key={tab} type={tab} ctx={ctx} app={id} brand={r.brand_id} />
+      ) : (
+        <div className="two">
+          <Panel title="Подтверждённая функциональность">
+            <p className="inset preserve">{r.facts}</p>
+          </Panel>
+          <Panel title="Параметры листинга">
+            <dl className="props">
+              <dt>Статус</dt>
+              <dd>
+                <Badge value={r.status} />
+              </dd>
+              <dt>Категория</dt>
+              <dd>{r.category || "—"}</dd>
+              <dt>Локализации</dt>
+              <dd>{r.locales.join(", ")}</dd>
+              <dt>Бренд</dt>
+              <dd>
+                <button
+                  className="link"
+                  onClick={() => nav("brand/" + r.brand_id)}
+                >
+                  Открыть профиль
+                </button>
+              </dd>
+            </dl>
+          </Panel>
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,1 @@
+CREATE TABLE play_changes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),org_id uuid REFERENCES organizations,app_id uuid REFERENCES applications,material_id uuid REFERENCES materials,actor uuid REFERENCES users,before_data jsonb NOT NULL,status text NOT NULL DEFAULT 'preview',created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());

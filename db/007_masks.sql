@@ -1,0 +1,1 @@
+CREATE TABLE edit_masks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),org_id uuid REFERENCES organizations,source_id uuid NOT NULL REFERENCES materials,object_key text NOT NULL,width int NOT NULL,height int NOT NULL,author uuid REFERENCES users,created_at timestamptz DEFAULT now());

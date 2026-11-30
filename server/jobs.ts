@@ -1,42 +1,511 @@
-import {randomUUID} from 'node:crypto';
-import type {z} from 'zod';
-import {db,json,check,permit,roles,application,brand,material,audit,type Tx,type Actor} from './db';
-import {taskInput,presetSizes,listing} from '../lib/schema';
-import {capabilities,connection,generate,analyzeLanguage,VendorError,type RequestData,type Provider} from './providers';
-import {imageFile} from './storage';
-import {saveMaterial,report,bumpBrand} from './materials';
-import {hash} from './auth';
-export async function enqueue(t:Tx,a:Actor,raw:unknown){permit(a,roles.operate);const x=taskInput.parse(raw);await t`select id from organizations where id=${a.org_id} for update`;const [exists]=await t`select id from jobs where org_id=${a.org_id} and request_key=${x.requestKey}`;if(exists)return exists;
-const [org]=await t`select daily_tasks from organizations where id=${a.org_id}`;const [used]=await t`select count(*)::int as n from tasks join jobs j on j.id=job_id where j.org_id=${a.org_id} and tasks.created_at>=date_trunc('day',now())`;const available=await capabilities(t,a);const cap=available.find(p=>p.provider===x.provider)!;
-const [job]=await t`insert into jobs(org_id,author,request_key,name) values(${a.org_id},${a.id},${x.requestKey},${x.types.join(' + ')}) returning id`;let n=0;
-for(const appId of new Set(x.apps)){const app=await application(t,a,appId),b=await brand(t,a,app.brand_id);const docs=await t`select id,version,title,left(body,2500) body from knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category<>'Гипотеза' order by brand_id nulls last,title limit 5`;
-const auto=await t`select * from (select distinct on(series) * from materials where org_id=${a.org_id} and brand_id=${b.id} and kind='reference' order by series,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`;
-const selected=x.refs.length?await Promise.all(x.refs.map(id=>material(t,a,id))):x.useBrandRefs?auto:[];for(const r of selected)check(r.brand_id===b.id&&r.kind!=='metadata'&&r.payload.enabled!==false&&(r.kind==='reference'||r.status==='approved'||r.app_id===appId),422,'Недоступный референс для этого бренда');
-const source=x.source?await material(t,a,x.source):null;if(source)check(source.brand_id===b.id&&(!source.app_id||source.app_id===appId),422,'Исходник другого приложения');
-for(const kind of new Set(x.types)){const text=kind==='metadata',analysis=kind==='reference-analysis',local=kind==='quality'||kind==='nlp',visual=!text&&!local&&!analysis;if(a.role==='designer')check(visual||analysis,403,'Требуется роль ASO');if(a.role==='aso')check(!visual&&!analysis,403,'Требуется роль дизайнера');
-if(kind==='nlp')check(available.find(p=>p.provider==='nlp')?.connected,409,'Подключите Google NLP в настройках');if(!local)check(visual?cap.image:cap.text,409,'Подключите провайдера и укажите модель в настройках');
-const refRows=analysis?(source?[source]:selected.slice(0,1)):visual?[...(source?[source]:[]),...selected].filter((v,i,arr)=>arr.findIndex(r=>r.id===v.id)===i):[];
-if(analysis)check(refRows.length===1&&refRows[0].kind==='reference',422,'Выберите один референс');
-if(refRows.length)check(cap.imageInput&&(cap.multi||refRows.length===1),422,'Набор референсов не поддерживается моделью');
-const refs=refRows.map(r=>({id:r.id,key:r.payload.key,mime:r.payload.mime,role:r.payload.role,priority:r.payload.priority}));
-const languages=(text||local)?(x.locales||app.locales) as string[]:[''];for(const loc of languages){if(loc)check(app.locales.includes(loc),422,'Добавьте локаль в карточку приложения');
-const [previous]=loc?await t`select * from materials where app_id=${appId} and locale=${loc} and kind='metadata' order by created_at desc limit 1`:[];if(local)check(previous,422,'Сначала сохраните метаданные для '+loc);
-const [width,height]=presetSizes[kind]||[x.width,x.height];const model=visual?cap.imageModel:cap.textModel;
-const prompt=JSON.stringify({task:kind,locale:loc,app:app.name,facts:app.facts,brand:b.name,profile:b.profile,previous:previous?.payload,referenceRoles:refs.map(r=>({id:r.id,role:r.role,priority:r.priority})),guidance:x.prompt,brandStrength:x.strength,elements:x.elements,exportSize:[width,height],knowledge:docs});
-for(let i=0;i<(local||analysis?1:x.count);i++){check(++n<=200&&used.n+n<=org.daily_tasks,422,'Превышен лимит заданий рабочего пространства');await t`insert into tasks(job_id,app_id,kind,input) values(${job.id},${appId},${kind},${json({kind,model,provider:kind==='nlp'?'nlp':x.provider,locale:loc,width,height,prompt,refs,brandId:b.id,brandVersion:b.version,analysisSource:analysis?refRows[0].id:null,source:x.source,materialId:previous?.id,review:x.review,promptVersion:1,documents:docs.map(d=>[d.id,d.version]),rates:[cap.inputPrice,cap.outputPrice]})})`}}}}
-await audit(t,a,'job.queued',job.id,{tasks:n});return {...job,tasks:n}}
-export type JobInput=z.infer<typeof taskInput>;
-export async function processOne(){const lease=randomUUID();const [task]=await db`with pick as(select id from tasks where status='queued' and available_at<=now() order by created_at,id for update skip locked limit 1) update tasks t set status='running',attempts=attempts+1,lease=${lease},lease_until=now()+interval '8 minutes' from pick where t.id=pick.id returning t.*`;if(!task)return false;
-const start=Date.now();try{const [job]=await db`select * from jobs where id=${task.job_id}`;const a={id:job.author,org_id:job.org_id,role:'operator',email:'',name:''};const input=task.input;const kind=task.kind;
-const {key}=await db.begin(t=>connection(t,a.org_id,input.provider as Provider));let payload:Record<string,unknown>={},usage:Record<string,unknown>|null=null,cacheKey='';
-if(kind==='nlp'){const m=await db.begin(t=>material(t,a,input.materialId));cacheKey=hash('v1:entities+categories:'+m.locale+':'+m.payload.full);const [cached]=await db`select data from nlp_reports where org_id=${a.org_id} and hash=${cacheKey}`;if(!cached)check(key,409,'Подключите Google NLP');payload=cached?.data||await analyzeLanguage(m.payload.full,m.locale,key);usage={cached:!!cached,characters:cached?0:Array.from(m.payload.full).length}}
-else if(kind!=='quality'){check(key,409,'Ключ провайдера отсутствует');const output=await generate(input as RequestData,key);usage=output.usage;payload=output.image?{...await imageFile(a.org_id,output.image,undefined,[input.width,input.height]),refs:input.refs.map((r:{id:string})=>r.id),source:'ai'}:output.data||{}}
-await db.begin(async t=>{const [current]=await t`select status,lease from tasks where id=${task.id} for update`;if(current.status!=='running'||current.lease!==lease)return;let result:string;
-if(kind==='quality'||kind==='nlp'){const m=await material(t,a,input.materialId);result=m.id;if(kind==='nlp'){await t`insert into nlp_reports values(${a.org_id},${cacheKey},${json(payload)},now()) on conflict do nothing`;await t`update materials set quality=quality||${json({nlp:payload})} where id=${m.id}`}else{const q=await report(t,a,m.app_id,m.locale,listing.parse(m.payload),m.series);await t`update materials set quality=${json({...q,nlp:m.quality.nlp})} where id=${m.id}`}}
-else if(kind==='reference-analysis'){const ref=await material(t,a,input.analysisSource);const m=await saveMaterial(t,a,{brandId:ref.brand_id,appId:ref.app_id,kind:'reference',name:ref.name,parent:ref.id,payload:{...ref.payload,analysis:payload}});await bumpBrand(t,a,ref.brand_id);result=m.id}
-else{const app=await application(t,a,task.app_id);const m=await saveMaterial(t,a,{brandId:input.brandId,appId:app.id,brandVersion:input.brandVersion,kind,name:kind==='metadata'?String(payload.title)||app.name:app.name+' · '+kind,locale:input.locale,payload,status:input.review?'pending':'generated'});result=m.id;for(const r of input.refs)await t`insert into asset_usage values(${r.id},'generation',${result},now()) on conflict do nothing`}
-const incoming=usage?.prompt_tokens??usage?.input_tokens??usage?.promptTokenCount,outgoing=usage?.completion_tokens??usage?.output_tokens??usage?.candidatesTokenCount;const [ri,ro]=input.rates;const estimated=typeof incoming==='number'&&typeof outgoing==='number'&&ri!=null&&ro!=null?(incoming*ri+outgoing*ro)/1000000:null;
-await t`update tasks set status='completed',result_id=${result},usage=${json({raw:usage,estimatedUSD:estimated})},duration_ms=${Date.now()-start},finished_at=now(),lease=null where id=${task.id}`;await audit(t,a,'job.result',appLabel(task),{result})})}
-catch(e){const retry=e instanceof VendorError&&e.code===429&&task.attempts<3;const msg=e instanceof VendorError?e.message:e instanceof Error&&e.name==='Problem'?e.message:'Ошибка обработки. Проверьте настройки, формат ответа и доступность сервиса.';await db`update tasks set status=${retry?'queued':'failed'},error=${msg},lease=null,available_at=now()+interval '30 seconds',finished_at=now() where id=${task.id} and lease=${lease} and status='running'`}return true}
-function appLabel(t:{[key:string]:unknown}){return String(t.kind)}
-export async function expireLeases(){await db`update tasks set status='failed',lease=null,error='Worker прерван. Проверьте историю провайдера перед повтором.' where status='running' and lease_until<now()`}
+import { embed } from "./embeddings";
+import { reserve } from "./budget";
+import { randomUUID } from "node:crypto";
+import type { z } from "zod";
+import {
+  db,
+  json,
+  check,
+  permit,
+  roles,
+  application,
+  brand,
+  material,
+  audit,
+  type Tx,
+  type Actor,
+} from "./db";
+import { taskInput, presetSizes, listing } from "../lib/schema";
+import {
+  capabilities,
+  connection,
+  generate,
+  analyzeLanguage,
+  VendorError,
+  type RequestData,
+  type Provider,
+} from "./providers";
+import { imageFile } from "./storage";
+import { saveMaterial, report, bumpBrand } from "./materials";
+import { hash } from "./auth";
+export async function enqueue(t: Tx, a: Actor, raw: unknown) {
+  permit(a, roles.operate);
+  const x = taskInput.parse(raw);
+  await t`select id from organizations where id=${a.org_id} for update`;
+  const [exists] =
+    await t`select id from jobs where org_id=${a.org_id} and request_key=${x.requestKey}`;
+  if (exists) return exists;
+  const [org] =
+    await t`select daily_tasks from organizations where id=${a.org_id}`;
+  const [used] =
+    await t`select count(*)::int as n from tasks join jobs j on j.id=job_id where j.org_id=${a.org_id} and tasks.created_at>=date_trunc('day',now())`;
+  const available = await capabilities(t, a);
+  const cap = available.find((p) => p.provider === x.provider)!;
+  const [job] =
+    await t`insert into jobs(org_id,author,request_key,name) values(${a.org_id},${a.id},${x.requestKey},${x.types.join(" + ")}) returning id`;
+  let n = 0;
+  for (const appId of new Set(x.apps)) {
+    const app = await application(t, a, appId),
+      b = await brand(t, a, app.brand_id);
+    const docs =
+      await t`select id,version,title,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category<>'Гипотеза' order by brand_id nulls last,title limit 5`;
+    const auto =
+      await t`select * from (select distinct on(series) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and kind='reference' order by series,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`;
+    const selected = x.refs.length
+      ? await Promise.all(x.refs.map((id) => material(t, a, id)))
+      : x.useBrandRefs
+        ? auto
+        : [];
+    for (const r of selected)
+      check(
+        r.brand_id === b.id &&
+          r.kind !== "metadata" &&
+          r.payload.enabled !== false &&
+          (r.kind === "reference" ||
+            r.status === "approved" ||
+            r.app_id === appId),
+        422,
+        "Недоступный референс для этого бренда",
+      );
+    const source = x.source ? await material(t, a, x.source) : null;
+    if (source)
+      check(
+        source.brand_id === b.id && (!source.app_id || source.app_id === appId),
+        422,
+        "Исходник другого приложения",
+      );
+    let maskKey: string | undefined;
+    if (x.mask) {
+      check(
+        source && x.provider === "openai" && cap.masks,
+        422,
+        "Модель или исходник не поддерживают маску",
+      );
+      const [mask] =
+        await t`select object_key from edit_masks where org_id=${a.org_id} and source_id=${source.id} and id=${x.mask}`;
+      check(mask, 404, "Маска не найдена");
+      maskKey = mask.object_key;
+    }
+    const generated = new Map<string, string[]>();
+    for (const kind of [...new Set(x.types)].sort(
+      (a, b) => Number(b === "metadata") - Number(a === "metadata"),
+    )) {
+      const text = kind === "metadata",
+        analysis = kind === "reference-analysis",
+        local = kind === "quality" || kind === "nlp",
+        embedding = kind === "embedding",
+        intent = kind === "intent-analysis",
+        visualCheck = kind === "visual-check",
+        visual =
+          !text && !local && !analysis && !embedding && !intent && !visualCheck;
+      if (a.role === "designer")
+        check(
+          visual || visualCheck || analysis || embedding,
+          403,
+          "Требуется роль ASO",
+        );
+      if (a.role === "aso")
+        check(
+          !visual && !analysis && !visualCheck,
+          403,
+          "Требуется роль дизайнера",
+        );
+      if (kind === "nlp")
+        check(
+          available.find((p) => p.provider === "nlp")?.connected,
+          409,
+          "Подключите Google NLP в настройках",
+        );
+      if (intent)
+        check(source?.kind === "metadata", 422, "Выберите версию метаданных");
+      if (embedding) {
+        check(source, 422, "Выберите версию материала");
+        check(
+          cap.connected &&
+            cap.embeddingModel &&
+            (source.kind === "metadata" || x.provider === "gemini"),
+          409,
+          "Настройте совместимую модель embeddings",
+        );
+      }
+      if (!local && !embedding)
+        check(
+          visual ? cap.image : cap.text,
+          409,
+          "Подключите провайдера и укажите модель в настройках",
+        );
+      if (visualCheck)
+        check(source?.payload.key, 422, "Выберите версию креатива");
+      const refRows = visualCheck
+        ? [source!]
+        : analysis
+          ? source
+            ? [source]
+            : selected.slice(0, 1)
+          : visual
+            ? [...(source ? [source] : []), ...selected].filter(
+                (v, i, arr) => arr.findIndex((r) => r.id === v.id) === i,
+              )
+            : [];
+      if (analysis)
+        check(
+          refRows.length === 1 && refRows[0].kind === "reference",
+          422,
+          "Выберите один референс",
+        );
+      if (refRows.length)
+        check(
+          cap.imageInput && (cap.multi || refRows.length === 1),
+          422,
+          "Набор референсов не поддерживается моделью",
+        );
+      if (visual && source)
+        check(
+          source.kind !== "metadata",
+          422,
+          "Для визуального редактирования нужен исходный файл",
+        );
+      check(
+        refRows.reduce((n, r) => n + Number(r.payload.bytes || 0), 0) <=
+          28 * 1024 * 1024,
+        413,
+        "Референсы в сумме превышают 28 МБ",
+      );
+      const refs = refRows.map((r) => ({
+        id: r.id,
+        key: r.payload.key,
+        mime: r.payload.mime,
+        role: r.payload.role,
+        priority: r.payload.priority,
+        rights: r.payload.rights,
+      }));
+      const languages = intent
+        ? [source!.locale]
+        : text || local
+          ? ((x.locales || app.locales) as string[])
+          : [""];
+      for (const loc of languages) {
+        if (loc)
+          check(
+            app.locales.includes(loc),
+            422,
+            "Добавьте локаль в карточку приложения",
+          );
+        const [previous] = loc
+          ? await t`select * from visible_materials where app_id=${appId} and locale=${loc} and kind='metadata' order by created_at desc limit 1`
+          : [];
+        const inputs = generated.get(loc) || [];
+        if (local)
+          check(
+            previous || inputs.length,
+            422,
+            "Сначала сохраните метаданные для " + loc,
+          );
+        const exact =
+          source?.kind === "metadata" && source.locale === loc
+            ? source
+            : previous;
+        const [width, height] = presetSizes[kind] || [x.width, x.height];
+        const model = embedding
+          ? cap.embeddingModel
+          : visual
+            ? cap.imageModel
+            : cap.textModel;
+        const keywords =
+          await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status<>'disabled' order by priority desc limit 100`;
+        const prompt = JSON.stringify({
+          task: kind,
+          keywords,
+          locale: loc,
+          app: app.name,
+          facts: app.facts,
+          applicationGuidance: visual ? app.creative_notes : app.semantic_notes,
+          markets: app.markets || b.profile.markets,
+          brand: b.name,
+          profile: b.profile,
+          previous: previous?.payload,
+          referenceRoles: refs.map((r) => ({
+            id: r.id,
+            role: r.role,
+            priority: r.priority,
+            rights: r.rights,
+          })),
+          field: x.field,
+          sourceListing:
+            source?.kind === "metadata" ? source.payload : undefined,
+          guidance: x.prompt,
+          brandStrength: x.strength,
+          elements: x.elements,
+          exportSize: [width, height],
+          knowledge: docs,
+        });
+        for (
+          let i = 0;
+          i < (local ? Math.max(1, inputs.length) : analysis ? 1 : x.count);
+          i++
+        ) {
+          check(
+            ++n <= 200 && used.n + n <= org.daily_tasks,
+            422,
+            "Превышен лимит заданий рабочего пространства",
+          );
+          const [created] =
+            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: source?.kind === "metadata" ? source.payload : exact?.payload, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: 1, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+          if (text)
+            generated.set(loc, [...(generated.get(loc) || []), created.id]);
+        }
+      }
+    }
+  }
+  await audit(t, a, "job.queued", job.id, { tasks: n });
+  return { ...job, tasks: n };
+}
+export type JobInput = z.infer<typeof taskInput>;
+export async function processOne() {
+  const lease = randomUUID();
+  await db`update tasks child set status='failed',error='Предыдущий этап не завершён' from tasks parent where child.depends_on=parent.id and child.status='queued' and parent.status in ('failed','cancelled')`;
+  const [task] =
+    await db`with pick as(select c.id from tasks c where c.status='queued' and c.available_at<=now() and (c.depends_on is null or exists(select 1 from tasks p where p.id=c.depends_on and p.status='completed')) order by c.created_at,c.id for update skip locked limit 1) update tasks t set status='running',attempts=attempts+1,lease=${lease},lease_until=now()+interval '8 minutes' from pick where t.id=pick.id returning t.*`;
+  if (!task) return false;
+  const start = Date.now();
+  try {
+    const [job] = await db`select * from jobs where id=${task.job_id}`;
+    const a = {
+      id: job.author,
+      org_id: job.org_id,
+      role: "operator",
+      email: "",
+      name: "",
+    };
+    const input = task.input;
+    const kind = task.kind;
+    if (task.depends_on) {
+      const [p] =
+        await db`select result_id from tasks where id=${task.depends_on}`;
+      input.materialId = p.result_id;
+    }
+    const { key } = await db.begin((t) =>
+      connection(t, a.org_id, input.provider as Provider),
+    );
+    let vector: number[] | null = null;
+    let payload: Record<string, unknown> = {},
+      usage: Record<string, unknown> | null = null,
+      cacheKey = "",
+      reservation = "";
+    if (kind === "embedding") {
+      const m = await db.begin((t) => material(t, a, input.materialId));
+      const [cached] =
+        await db`select material_id from embeddings where material_id=${m.id} and model=${input.provider + "/" + input.model}`;
+      if (!cached) {
+        check(key, 409, "Ключ не настроен");
+        reservation = await reserve(a.org_id, task.id, input.reserveUSD);
+        const out = await embed(input.provider, input.model, key, {
+          kind: m.kind,
+          payload: m.payload,
+        });
+        vector = out.vector;
+        usage = out.usage;
+      } else usage = { cached: true };
+    } else if (kind === "nlp") {
+      const m = await db.begin((t) => material(t, a, input.materialId));
+      cacheKey = hash(
+        "v1:entities+categories+sentiment:" + m.locale + ":" + m.payload.full,
+      );
+      const [cached] =
+        await db`select data from nlp_reports where org_id=${a.org_id} and hash=${cacheKey}`;
+      if (!cached) {
+        check(key, 409, "Подключите Google NLP");
+        reservation = await reserve(a.org_id, task.id, input.reserveUSD);
+      }
+      payload =
+        cached?.data || (await analyzeLanguage(m.payload.full, m.locale, key));
+      usage = {
+        cached: !!cached,
+        characters: cached ? 0 : Array.from(m.payload.full).length,
+      };
+    } else if (kind !== "quality") {
+      check(key, 409, "Ключ провайдера отсутствует");
+      reservation = await reserve(a.org_id, task.id, input.reserveUSD);
+      const output = await generate(input as RequestData, key);
+      usage = output.usage;
+      payload = output.image
+        ? {
+            ...(await imageFile(
+              a.org_id,
+              output.image,
+              undefined,
+              [input.width, input.height],
+              kind,
+            )),
+            refs: input.refs.map((r: { id: string }) => r.id),
+            source: "ai",
+          }
+        : output.data || {};
+    }
+    await db.begin(async (t) => {
+      const [current] =
+        await t`select status,lease from tasks where id=${task.id} for update`;
+      if (current.status !== "running" || current.lease !== lease) return;
+      let result: string;
+      if (kind === "embedding") {
+        result = input.materialId;
+        if (vector)
+          await t`insert into embeddings(material_id,model,values) values(${result},${input.provider + "/" + input.model},${vector}::real[]) on conflict do nothing`;
+      } else if (kind === "quality" || kind === "nlp") {
+        const m = await material(t, a, input.materialId);
+        result = m.id;
+        if (kind === "nlp") {
+          await t`insert into nlp_reports values(${a.org_id},${cacheKey},${json(payload)},now()) on conflict do nothing`;
+          await t`update materials set quality=quality||${json({ nlp: { ...payload, materialId: m.id, version: m.version, analyzedAt: new Date().toISOString() } })} where id=${m.id}`;
+        } else {
+          const q = await report(
+            t,
+            a,
+            m.app_id,
+            m.locale,
+            listing.parse(m.payload),
+            m.series,
+            m.id,
+          );
+          await t`update materials set quality=${json({ ...q, nlp: m.quality.nlp, intent: m.quality.intent })} where id=${m.id}`;
+        }
+      } else if (kind === "visual-check") {
+        const m = await material(t, a, input.source);
+        result = m.id;
+        await t`update materials set quality=quality||${json({ visualEvaluation: payload })} where id=${m.id}`;
+      } else if (kind === "intent-analysis") {
+        const m = await material(t, a, input.materialId);
+        result = m.id;
+        await t`update materials set quality=quality||${json({ intent: payload })} where id=${m.id}`;
+        if (
+          payload.mismatch ||
+          (Array.isArray(payload.unsupportedClaims) &&
+            payload.unsupportedClaims.length)
+        )
+          await t`insert into notifications(org_id,subject) values(${a.org_id},${"Проверить утверждения: " + m.name})`;
+      } else if (kind === "reference-analysis") {
+        const ref = await material(t, a, input.analysisSource);
+        const m = await saveMaterial(t, a, {
+          brandId: ref.brand_id,
+          appId: ref.app_id,
+          kind: "reference",
+          name: ref.name,
+          parent: ref.id,
+          payload: { ...ref.payload, analysis: payload },
+        });
+        await bumpBrand(t, a, ref.brand_id);
+        result = m.id;
+      } else {
+        const app = await application(t, a, task.app_id);
+        if (
+          kind === "metadata" &&
+          input.field &&
+          input.field !== "all" &&
+          input.baseListing
+        )
+          payload = {
+            ...input.baseListing,
+            [input.field]: payload[input.field],
+            clarifications: payload.clarifications || [],
+          };
+        const m = await saveMaterial(t, a, {
+          brandId: input.brandId,
+          appId: app.id,
+          brandVersion: input.brandVersion,
+          kind,
+          name:
+            kind === "metadata"
+              ? String(payload.title) || app.name
+              : app.name + " · " + kind,
+          locale: input.locale,
+          payload,
+          status: input.review ? "pending" : "generated",
+        });
+        result = m.id;
+        for (const r of input.refs)
+          await t`insert into asset_usage values(${r.id},'generation',${result},now()) on conflict do nothing`;
+      }
+      const incoming =
+          usage?.prompt_tokens ??
+          usage?.input_tokens ??
+          usage?.promptTokenCount,
+        outgoing =
+          usage?.completion_tokens ??
+          usage?.output_tokens ??
+          usage?.candidatesTokenCount;
+      const [ri, ro] = input.rates;
+      const estimated =
+        typeof incoming === "number" &&
+        typeof outgoing === "number" &&
+        ri != null &&
+        ro != null
+          ? (incoming * ri + outgoing * ro) / 1000000
+          : null;
+      if (reservation && estimated !== null)
+        await t`update billing_reservations set estimated=${estimated} where id=${reservation}`;
+      await t`update tasks set status='completed',result_id=${result},usage=${json({ raw: usage, estimatedUSD: estimated })},duration_ms=${Date.now() - start},finished_at=now(),lease=null where id=${task.id}`;
+      await audit(t, a, "job.result", appLabel(task), { result });
+    });
+  } catch (e) {
+    const retry =
+      e instanceof VendorError && e.code === 429 && task.attempts < 3;
+    const msg =
+      e instanceof VendorError
+        ? e.message
+        : e instanceof Error && e.name === "Problem"
+          ? e.message
+          : "Ошибка обработки. Проверьте настройки, формат ответа и доступность сервиса.";
+    await db`update tasks set status=${retry ? "queued" : "failed"},error=${msg},lease=null,available_at=now()+interval '30 seconds',finished_at=now() where id=${task.id} and lease=${lease} and status='running'`;
+  }
+  return true;
+}
+function appLabel(t: { [key: string]: unknown }) {
+  return String(t.kind);
+}
+export async function expireLeases() {
+  await db`update tasks set status='failed',lease=null,error='Worker прерван. Проверьте историю провайдера перед повтором.' where status='running' and lease_until<now()`;
+}
+
+export async function referenceAnalysis(
+  t: Tx,
+  a: Actor,
+  refId: string,
+  provider?: Provider,
+) {
+  permit(a, roles.visual);
+  const m = await material(t, a, refId);
+  check(m.kind === "reference", 422, "Выберите референс");
+  const settings = await capabilities(t, a);
+  const cap = settings.find(
+    (p) =>
+      p.text &&
+      p.imageInput &&
+      (provider ? p.provider === provider : p.analyzeUploads),
+  );
+  if (!cap) {
+    check(!provider, 409, "Нужна текстовая модель с поддержкой изображений");
+    return null;
+  }
+  const [org] =
+    await t`select daily_tasks from organizations where id=${a.org_id} for update`;
+  const [daily] =
+    await t`select count(*)::int n from tasks k join jobs j on j.id=k.job_id where j.org_id=${a.org_id} and k.created_at>=date_trunc('day',now())`;
+  check(daily.n < org.daily_tasks, 409, "Достигнут дневной лимит задач");
+  const [j] =
+    await t`insert into jobs(org_id,author,request_key,name) values(${a.org_id},${a.id},${randomUUID()},'reference-analysis') returning id`;
+  const input = {
+    kind: "reference-analysis",
+    model: cap.textModel,
+    provider: cap.provider,
+    prompt: "Опиши исходный визуальный референс по-русски.",
+    promptVersion: 1,
+    analysisSource: m.id,
+    refs: [{ id: m.id, key: m.payload.key, mime: m.payload.mime }],
+    brandVersion: m.brand_version,
+    rates: [cap.inputPrice, cap.outputPrice],
+    reserveUSD: cap.reserveUSD,
+  };
+  await t`insert into tasks(job_id,reference_brand,kind,input) values(${j.id},${m.brand_id},'reference-analysis',${json(input)})`;
+  await audit(t, a, "job.queued", m.name, { job: j.id });
+  return j;
+}

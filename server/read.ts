@@ -1,26 +1,137 @@
-import {Problem,brand,material,application,check,type Actor,type Tx} from './db';
-import {capabilities} from './providers';
-import {id} from '../lib/schema';
-export async function dashboard(t:Tx,a:Actor,days:number){const org=a.org_id;const [stats]=await t`select (select count(*)::int from brands where org_id=${org}) brands,(select count(*)::int from applications where org_id=${org}) apps,(select count(*)::int from applications where org_id=${org} and status='active') active,(select count(*)::int from applications where org_id=${org} and status='preparation') preparing,(select count(*)::int from materials where org_id=${org} and kind not in ('metadata','reference')) assets,(select count(*)::int from materials where org_id=${org} and kind='metadata') texts,(select count(*)::int from materials where org_id=${org} and status='pending') pending,(select count(*)::int from materials where org_id=${org} and status='approved') approved,(select count(*)::int from materials where org_id=${org} and kind='metadata' and jsonb_array_length(quality->'issues')>0) issues,(select count(*)::int from applications ap where org_id=${org} and exists(select 1 from unnest(ap.locales) l where not exists(select 1 from materials m where m.app_id=ap.id and m.kind='metadata' and m.locale=l))) missing,(select count(distinct m.app_id)::int from materials m join brands b on b.id=m.brand_id where m.org_id=${org} and m.brand_version<b.version) stale,(select count(*)::int from tasks t join jobs j on j.id=t.job_id where j.org_id=${org} and t.status in ('queued','running')) running,(select count(*)::int from tasks t join jobs j on j.id=t.job_id where j.org_id=${org} and t.status='failed') failed,(select sum((usage->>'estimatedUSD')::numeric) from tasks t join jobs j on j.id=t.job_id where j.org_id=${org} and t.created_at>=current_date-(${days}::int-1)) cost,(select count(*)::int from applications ap where ap.org_id=${org} and not exists(select 1 from unnest(ap.locales) l where not exists(select 1 from materials m where m.app_id=ap.id and m.locale=l and kind='metadata' and status='approved')) and (select count(distinct kind) from materials m where m.app_id=ap.id and m.kind in ('icon','banner') and m.status='approved')=2) ready`;
-const trend=await t`select d::date::text day,count(m.id) filter(where kind='metadata')::int metadata,count(m.id) filter(where kind not in ('metadata','reference'))::int creative from generate_series(current_date-(${days}::int-1),current_date,'1 day') d left join materials m on m.org_id=${org} and m.created_at>=d and m.created_at<d+interval '1 day' group by d order by d`;
-const activity=await t`select l.id,l.event,l.subject,l.detail,l.created_at,u.name author from audit_logs l left join users u on u.id=l.actor where org_id=${org} order by l.id desc limit 8`;const apps=await t`select ap.*,b.name brand from applications ap join brands b on b.id=ap.brand_id where ap.org_id=${org} order by ap.updated_at desc limit 5`;return {stats,trend,activity,apps}}
-export async function read(t:Tx,a:Actor,path:string,url:URL){const params=url.searchParams,org=a.org_id;const size=Math.min(100,Math.max(1,Number(params.get('size'))||30)),page=Math.min(100000,Math.max(1,Number(params.get('page'))||1)),offset=(page-1)*size;const search='%'+(params.get('q')||'').slice(0,150)+'%',appId=params.get('app'),brandId=params.get('brand'),kind=params.get('kind')||'',status=params.get('status')||'';if(appId)id.parse(appId);if(brandId)id.parse(brandId);
-if(path==='me'){const orgs=await t`select o.id,o.name,m.role from members m join organizations o on o.id=m.org_id where m.id=${a.id} order by o.name`;return {user:a,orgs,capabilities:await capabilities(t,a)}}
-if(path==='dashboard')return dashboard(t,a,[7,14,30,90].includes(Number(params.get('days')))?Number(params.get('days')):7);
-let rows;if(path==='brands')rows=await t`select b.*,(select count(*)::int from applications where brand_id=b.id) apps from brands b where org_id=${org} and name ilike ${search} order by name limit ${size+1} offset ${offset}`;
-else if(path==='applications')rows=await t`select ap.*,b.name brand,(select count(*)::int from materials where app_id=ap.id and kind not in ('metadata','reference')) assets,(select count(distinct locale)::int from materials where app_id=ap.id and kind='metadata') translations from applications ap join brands b on b.id=ap.brand_id where ap.org_id=${org} and (ap.name ilike ${search} or ap.package ilike ${search} or b.name ilike ${search}) and (${!brandId} or b.id=${brandId}) and (${!status} or ap.status=${status}) order by ap.updated_at desc limit ${size+1} offset ${offset}`;
-else if(path==='materials')rows=await t`select m.*,b.name brand,ap.name app from materials m join brands b on b.id=m.brand_id left join applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind==='visual'} and m.kind<>'metadata')) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc limit ${size+1} offset ${offset}`;
-else if(path==='jobs')rows=await t`select j.*,count(k.id)::int total,count(*) filter(where k.status='completed')::int done,count(*) filter(where k.status='failed')::int failed,count(*) filter(where k.status='cancelled')::int cancelled,count(*) filter(where k.status='running')::int running from jobs j join tasks k on k.job_id=j.id where j.org_id=${org} group by j.id order by j.created_at desc limit ${size+1} offset ${offset}`;
-else if(path==='tasks'){const job=id.parse(params.get('job'));rows=await t`select k.*,ap.name app from tasks k join jobs j on j.id=k.job_id join applications ap on ap.id=k.app_id where j.org_id=${org} and j.id=${job} order by k.created_at,k.id limit ${size+1} offset ${offset}`}
-else if(path==='knowledge')rows=await t`select * from knowledge where org_id=${org} and (title ilike ${search} or body ilike ${search}) order by title limit ${size+1} offset ${offset}`;
-else if(path==='presets')rows=await t`select * from presets where org_id=${org} order by name limit ${size+1} offset ${offset}`;
-else if(path==='notifications')rows=await t`select n.*,r.user_id is not null as seen from notifications n left join notification_reads r on r.notification_id=n.id and r.user_id=${a.id} where n.org_id=${org} order by n.created_at desc limit ${size+1} offset ${offset}`;
-else if(path==='history')rows=await t`select l.*,u.name author from audit_logs l left join users u on u.id=l.actor where org_id=${org} order by l.id desc limit ${size+1} offset ${offset}`;
-else if(path==='members'){check(a.role==='administrator',403,'Доступ администратора');rows=await t`select u.id,u.name,u.email,m.role from members m join users u on u.id=m.id where org_id=${org} order by u.name limit ${size+1} offset ${offset}`}
-else if(path==='settings'){const [o]=await t`select * from organizations where id=${org}`;return {organization:o,providers:await capabilities(t,a),play:!!process.env.GOOGLE_APPLICATION_CREDENTIALS&&process.env.PLAY_ORGANIZATION_ID===org}}
-else if(path==='detail'){const m=await material(t,a,id.parse(params.get('id')));const reviews=await t`select r.*,u.name author from reviews r join users u on u.id=r.author where material_id=${m.id} order by created_at`;const versions=await t`select id,version,status,name,created_at from materials where series=${m.series} order by version desc limit 100`;const usage=await t`select * from asset_usage where material_id=${m.id} order by created_at desc limit 100`;const similar=m.payload.dhash?await t`select id,name,bit_count((('x'||(payload->>'dhash'))::bit(64)) # (('x'||${m.payload.dhash}::text)::bit(64))) distance from materials where org_id=${org} and id<>${m.id} and payload ? 'dhash' order by distance limit 6`:[];return {...m,reviews,versions,usage,similar}}
-else if(path==='brand')return brand(t,a,id.parse(params.get('id')));
-else if(path==='application')return application(t,a,id.parse(appId));
-else if(path==='analytics'){const byModel=await t`select input->>'model' model,b.name brand,ap.name app,count(*)::int tasks,sum((usage->>'estimatedUSD')::numeric) cost,avg(duration_ms) duration, sum(greatest(0,attempts-1)) retries from tasks k join applications ap on ap.id=k.app_id join brands b on b.id=ap.brand_id where ap.org_id=${org} group by 1,2,3 order by tasks desc limit 100`;const review=await t`select r.decision,count(*)::int n,avg(extract(epoch from r.created_at-m.created_at)) seconds from reviews r join materials m on m.id=r.material_id where m.org_id=${org} group by r.decision`;return {byModel,review,...await dashboard(t,a,30)}}
-else throw new Problem(404,'Маршрут не найден');return {items:rows.slice(0,size),page,more:rows.length>size}}
-
+import { productionAnalytics } from "./analytics";
+import {
+  Problem,
+  brand,
+  material,
+  application,
+  check,
+  type Actor,
+  type Tx,
+} from "./db";
+import { capabilities } from "./providers";
+import { id } from "../lib/schema";
+export async function dashboard(t: Tx, a: Actor, days: number) {
+  const org = a.org_id;
+  const [stats] =
+    await t`select (select count(*)::int from visible_brands where org_id=${org}) brands,(select count(*)::int from visible_applications where org_id=${org}) apps,(select count(*)::int from visible_applications where org_id=${org} and status='active') active,(select count(*)::int from visible_applications where org_id=${org} and status='preparation') preparing,(select count(*)::int from visible_materials where org_id=${org} and kind not in ('metadata','reference')) assets,(select count(*)::int from visible_materials where org_id=${org} and kind='metadata') texts,(select count(*)::int from visible_materials where org_id=${org} and status='pending') pending,(select count(*)::int from visible_materials where org_id=${org} and status='approved') approved,(select count(*)::int from visible_materials where org_id=${org} and kind='metadata' and jsonb_array_length(quality->'issues')>0) issues,(select count(*)::int from visible_applications ap where org_id=${org} and exists(select 1 from unnest(ap.locales) l where not exists(select 1 from visible_materials m where m.app_id=ap.id and m.kind='metadata' and m.locale=l))) missing,(select count(distinct m.app_id)::int from visible_materials m join visible_brands b on b.id=m.brand_id where m.org_id=${org} and m.brand_version<b.version) stale,(select count(*)::int from tasks t join visible_jobs j on j.id=t.job_id where j.org_id=${org} and t.status in ('queued','running')) running,(select count(*)::int from tasks t join visible_jobs j on j.id=t.job_id where j.org_id=${org} and t.status='failed') failed,(select sum((usage->>'estimatedUSD')::numeric) from tasks t join visible_jobs j on j.id=t.job_id where j.org_id=${org} and t.created_at>=current_date-(${days}::int-1)) cost,(select count(*)::int from visible_applications ap where ap.org_id=${org} and not exists(select 1 from unnest(ap.locales) l where not exists(select 1 from visible_materials m where m.app_id=ap.id and m.locale=l and kind='metadata' and status='approved')) and (select count(distinct kind) from visible_materials m where m.app_id=ap.id and m.kind in ('icon','banner') and m.status='approved')=2) ready`;
+  const trend =
+    await t`select d::date::text as day,count(m.id) filter(where kind='metadata')::int metadata,count(m.id) filter(where kind not in ('metadata','reference'))::int creative from generate_series(current_date-(${days}::int-1),current_date,'1 day') d left join visible_materials m on m.org_id=${org} and m.created_at>=d and m.created_at<d+interval '1 day' group by d order by d`;
+  const activity =
+    await t`select l.id,l.event,l.subject,l.detail,l.created_at,u.name author from visible_audit_logs l left join users u on u.id=l.actor where org_id=${org} order by l.id desc limit 8`;
+  const apps =
+    await t`select ap.*,b.name brand from visible_applications ap join visible_brands b on b.id=ap.brand_id where ap.org_id=${org} order by ap.updated_at desc limit 5`;
+  return { stats, trend, activity, apps };
+}
+export async function read(t: Tx, a: Actor, path: string, url: URL) {
+  const params = url.searchParams,
+    org = a.org_id;
+  const size = Math.min(100, Math.max(1, Number(params.get("size")) || 30)),
+    page = Math.min(100000, Math.max(1, Number(params.get("page")) || 1)),
+    offset = (page - 1) * size;
+  const search = "%" + (params.get("q") || "").slice(0, 150) + "%",
+    appId = params.get("app"),
+    brandId = params.get("brand"),
+    kind = params.get("kind") || "",
+    status = params.get("status") || "";
+  if (appId) id.parse(appId);
+  if (brandId) id.parse(brandId);
+  if (path === "me") {
+    const orgs =
+      await t`select o.id,o.name,m.role from members m join organizations o on o.id=m.org_id where m.id=${a.id} order by o.name`;
+    return { user: a, orgs, capabilities: await capabilities(t, a) };
+  }
+  if (path === "dashboard")
+    return dashboard(
+      t,
+      a,
+      [7, 14, 30, 90].includes(Number(params.get("days")))
+        ? Number(params.get("days"))
+        : 7,
+    );
+  let rows;
+  if (path === "brands")
+    rows =
+      await t`select b.*,(select count(*)::int from visible_applications where brand_id=b.id) apps from visible_brands b where org_id=${org} and name ilike ${search} order by name limit ${size + 1} offset ${offset}`;
+  else if (path === "applications")
+    rows =
+      await t`select ap.*,b.name brand,mq.quality latest_quality,mq.status latest_status,(select id from visible_materials where app_id=ap.id and kind='icon' order by (status='approved') desc,created_at desc limit 1) cover_id,(select count(*)::int from visible_materials where app_id=ap.id and kind not in ('metadata','reference')) assets,(select count(distinct locale)::int from visible_materials where app_id=ap.id and kind='metadata') translations from visible_applications ap join visible_brands b on b.id=ap.brand_id left join lateral (select quality,status from visible_materials where app_id=ap.id and kind='metadata' order by created_at desc limit 1) mq on true where ap.org_id=${org} and (ap.name ilike ${search} or ap.package ilike ${search} or b.name ilike ${search}) and (${!brandId} or b.id=${brandId}) and (${!status} or ap.status=${status}) and ap.category ilike ${"%" + (params.get("category") || "") + "%"} and ap.owner_name ilike ${"%" + (params.get("owner") || "") + "%"} and ap.markets ilike ${"%" + (params.get("market") || "") + "%"} and (${!params.get("locale")} or ${params.get("locale")}=any(ap.locales)) and (${params.get("errors") !== "1"} or jsonb_array_length(mq.quality->'issues')>0) order by ap.updated_at desc limit ${size + 1} offset ${offset}`;
+  else if (path === "materials")
+    rows =
+      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc limit ${size + 1} offset ${offset}`;
+  else if (path === "jobs")
+    rows =
+      await t`select j.*,count(k.id)::int total,count(*) filter(where k.status='completed')::int done,count(*) filter(where k.status='failed')::int failed,count(*) filter(where k.status='cancelled')::int cancelled,count(*) filter(where k.status='running')::int running from visible_jobs j join tasks k on k.job_id=j.id where j.org_id=${org} group by j.id,j.org_id,j.author,j.name,j.request_key,j.created_at order by j.created_at desc limit ${size + 1} offset ${offset}`;
+  else if (path === "tasks") {
+    const job = id.parse(params.get("job"));
+    rows =
+      await t`select k.*,coalesce(ap.name,b.name) app from tasks k join visible_jobs j on j.id=k.job_id left join visible_applications ap on ap.id=k.app_id left join visible_brands b on b.id=k.reference_brand where j.org_id=${org} and j.id=${job} order by k.created_at,k.id limit ${size + 1} offset ${offset}`;
+  } else if (path === "knowledge")
+    rows =
+      await t`select * from visible_knowledge where org_id=${org} and (title ilike ${search} or body ilike ${search}) order by title limit ${size + 1} offset ${offset}`;
+  else if (path === "presets")
+    rows =
+      await t`select * from visible_presets where org_id=${org} order by name limit ${size + 1} offset ${offset}`;
+  else if (path === "notifications")
+    rows =
+      await t`select n.*,r.user_id is not null as seen from visible_notifications n left join notification_reads r on r.notification_id=n.id and r.user_id=${a.id} where n.org_id=${org} order by n.created_at desc limit ${size + 1} offset ${offset}`;
+  else if (path === "history")
+    rows =
+      await t`select l.*,u.name author from visible_audit_logs l left join users u on u.id=l.actor where org_id=${org} order by l.id desc limit ${size + 1} offset ${offset}`;
+  else if (path === "members") {
+    check(a.role === "administrator", 403, "Доступ администратора");
+    rows =
+      await t`select u.id,u.name,u.email,m.role,m.brand_scope from members m join users u on u.id=m.id where org_id=${org} order by u.name limit ${size + 1} offset ${offset}`;
+  } else if (path === "settings") {
+    const [o] = await t`select * from organizations where id=${org}`;
+    return {
+      organization: o,
+      providers: await capabilities(t, a),
+      play:
+        !!process.env.GOOGLE_APPLICATION_CREDENTIALS &&
+        process.env.PLAY_ORGANIZATION_ID === org,
+    };
+  } else if (path === "detail") {
+    const m = await material(t, a, id.parse(params.get("id")));
+    const reviews =
+      await t`select r.*,u.name author from reviews r join users u on u.id=r.author where material_id=${m.id} order by created_at`;
+    const versions =
+      await t`select id,version,status,name,created_at from visible_materials where series=${m.series} order by version desc limit 100`;
+    const usage =
+      await t`select * from asset_usage where material_id=${m.id} order by created_at desc limit 100`;
+    const similar = m.payload.dhash
+      ? await t`select id,name,bit_count((('x'||(payload->>'dhash'))::bit(64)) # (('x'||${m.payload.dhash}::text)::bit(64))) distance from visible_materials where org_id=${org} and id<>${m.id} and payload ? 'dhash' order by distance limit 6`
+      : [];
+    const semantic =
+      await t`select other.id,other.name,src.model,studio_cosine(src.values,candidate.values) similarity from embeddings src join embeddings candidate on candidate.model=src.model and candidate.material_id<>src.material_id join visible_materials other on other.id=candidate.material_id where src.material_id=${m.id} and other.org_id=${org} and (other.kind='metadata')=(${m.kind}='metadata') and other.locale=${m.locale} and cardinality(src.values)=cardinality(candidate.values) order by similarity desc nulls last limit 8`;
+    return { ...m, reviews, versions, usage, similar, semantic };
+  } else if (path === "keywords") {
+    const b = await brand(t, a, id.parse(brandId));
+    rows =
+      await t`select * from brand_keywords where brand_id=${b.id} order by locale,priority desc limit ${size + 1} offset ${offset}`;
+  } else if (path === "brand") return brand(t, a, id.parse(params.get("id")));
+  else if (path === "app-history") {
+    const app = await application(t, a, id.parse(appId));
+    rows =
+      await t`select l.*,u.name author from audit_logs l join users u on u.id=l.actor where l.org_id=${org} and (l.detail->>'id'=${app.id} or l.detail->>'id' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'result' in (select id::text from visible_materials where app_id=${app.id}) or l.detail->>'exportId' in (select id::text from exports where app_id=${app.id})) order by l.created_at desc limit ${size + 1} offset ${offset}`;
+  } else if (path === "brand-versions") {
+    const b = await brand(t, a, id.parse(brandId));
+    rows =
+      await t`select v.*,u.name author from brand_versions v join users u on u.id=v.author where brand_id=${b.id} order by version desc limit ${size + 1} offset ${offset}`;
+  } else if (path === "application") return application(t, a, id.parse(appId));
+  else if (path === "analytics") {
+    const days = [7, 14, 30, 90].includes(Number(params.get("days")))
+      ? Number(params.get("days"))
+      : 30;
+    const byModel =
+      await t`select input->>'model' model,b.name brand,ap.name app,count(*)::int tasks,sum((usage->>'estimatedUSD')::numeric) cost,avg(duration_ms) duration, sum(greatest(0,attempts-1)) retries from tasks k join visible_applications ap on ap.id=k.app_id join visible_brands b on b.id=ap.brand_id where ap.org_id=${org} and k.created_at>=current_date-(${days}::int-1) group by 1,2,3 order by tasks desc limit 100`;
+    const review =
+      await t`select r.decision,count(*)::int n,avg(extract(epoch from r.created_at-m.created_at)) seconds from reviews r join visible_materials m on m.id=r.material_id where m.org_id=${org} and r.created_at>=current_date-(${days}::int-1) group by r.decision`;
+    return {
+      byModel,
+      review,
+      ...(await productionAnalytics(t, a, days)),
+      ...(await dashboard(t, a, days)),
+    };
+  } else throw new Problem(404, "Маршрут не найден");
+  return { items: rows.slice(0, size), page, more: rows.length > size };
+}

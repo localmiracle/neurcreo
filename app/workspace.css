@@ -1067,43 +1067,87 @@ dialog.studio-tour {
 }
 .studio-tour::backdrop { background: transparent; }
 body:has(.studio-tour[open]) { overflow: hidden; }
-.tour-ring {
+/* The stage uses the same origin and content width as the working screen. */
+.tour-stage {
   position: absolute;
+  inset: var(--bar-height) 0 0 var(--rail-width);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+.tour-stage .tour-content { min-height: 100%; }
+.tour-veil, .tour-ring { pointer-events: none; position: absolute; }
+.tour-veil { inset: 0; background: rgb(8 10 15 / 39%); transition: opacity 200ms; }
+.studio-tour:has(.tour-ring[data-visible="true"]) .tour-veil { opacity: 0; }
+.studio-tour[data-done="true"] .tour-veil { opacity: .3; }
+.tour-ring {
+  left: 0;
+  top: 0;
+  opacity: 0;
   border: 2px solid var(--focus);
   border-radius: 8px;
-  pointer-events: none;
-  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 46%);
+  box-shadow: 0 0 0 200vmax rgb(8 10 15 / 39%);
+  transition: transform 340ms cubic-bezier(.2,.75,.2,1), width 300ms ease-out, height 300ms ease-out, opacity 160ms;
 }
-.studio-tour:has(.tour-ring[hidden]) { background: rgb(0 0 0 / 46%); }
+.tour-ring[data-visible="true"] { opacity: 1; }
+.tour-pointer {
+  position: absolute;
+  right: 3px;
+  bottom: -11px;
+  display: flex;
+  color: var(--panel);
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 40%));
+  animation: tour-point 650ms cubic-bezier(.2,.75,.2,1) both;
+}
+.tour-pointer svg { fill: var(--focus); stroke-width: 1.8; }
+@keyframes tour-point {
+  from { opacity: 0; transform: translate(9px,10px); }
+  70% { transform: translate(-2px,-2px); }
+  to { opacity: 1; transform: translate(0,0); }
+}
 .tour-card {
   position: absolute;
-  width: min(348px, calc(100% - 24px));
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  width: min(352px, calc(100% - 24px));
   max-height: calc(100% - 24px);
   overflow: auto;
-  padding: 16px 18px;
+  padding: 16px 18px 12px;
   background: var(--panel);
   color: var(--fg);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 8px 32px rgb(0 0 0 / 20%);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 22%), 0 2px 6px rgb(0 0 0 / 10%);
+  transition: transform 340ms cubic-bezier(.2,.75,.2,1);
 }
-.tour-top, .tour-top > span, .tour-actions, .tour-jump > span { display: flex; align-items: center; }
+.tour-card[data-placed="true"] { visibility: visible; }
+.tour-top, .tour-top > span, .tour-actions, .tour-jump > span, .tour-confirm { display: flex; align-items: center; }
 .tour-top { justify-content: space-between; }
-.tour-top > span { gap: 7px; font-size: 12px; font-weight: 610; color: var(--muted); }
+.tour-top > span { gap: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .tour-top .shell-icon { width: 32px; height: 32px; margin: -4px -4px -4px 0; }
-.tour-progress { display: flex; gap: 3px; margin: 13px 0 16px; }
-.tour-progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--line); }
+.tour-progress { display: flex; gap: 4px; margin: 13px 0 16px; }
+.tour-progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--line); transition: background-color 180ms; }
 .tour-progress .passed { background: var(--creative-ink); }
-.tour-card h2 { margin: 0; font-size: 21px; font-weight: 640; line-height: 1.16; letter-spacing: -.035em; }
-.tour-card h2:focus { outline: none; }
-.tour-card p { margin: 8px 0 18px; line-height: 1.45; font-size: 14px; color: var(--muted); }
-.tour-actions { gap: 6px; }
-.tour-actions button { min-height: 36px; }
-.tour-back { padding-inline: 9px; }
-.tour-jump { position: relative; display: inline-flex; align-items: center; margin-right: auto; min-height: 36px; padding: 0 5px; border-radius: 5px; }
+.tour-progress .current { background: linear-gradient(to right, var(--creative-ink) 50%, var(--line) 50%); }
+.tour-card h2 { margin: 0; font-size: 21px; font-weight: 630; line-height: 1.18; letter-spacing: -.035em; }
+.tour-copy h2, .tour-confirm, .tour-content { animation: tour-appear 200ms ease-out both; }
+@keyframes tour-appear { from { opacity: .25; } to { opacity: 1; } }
+.tour-card p { margin: 8px 0 14px; line-height: 1.5; font-size: 14px; color: var(--muted); }
+.tour-card .tour-note { font-size: 12px; }
+.tour-confirm { margin-top: 9px; gap: 5px; font-size: 12px; font-weight: 600; color: var(--creative-ink); }
+.tour-actions { gap: 6px; border-top: 1px solid var(--line); padding-top: 9px; flex-wrap: wrap; }
+.tour-actions button { min-height: 34px; }
+.tour-actions .tour-skip { color: var(--muted); background: transparent; border-color: transparent; }
+.tour-actions .tour-skip:hover { background: var(--hover); color: var(--fg); }
+.tour-back, .tour-locate { padding-inline: 8px; }
+.tour-locate { color: var(--focus); }
+.tour-jump { position: relative; display: inline-flex; align-items: center; margin-right: auto; min-height: 36px; padding: 0 4px; border-radius: 5px; }
 .tour-jump > span { gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .tour-jump select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .tour-jump:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tour-export { max-width: 540px; margin: min(8vh, 64px) auto; display: grid; gap: 14px; }
+.tour-export h2, .tour-export p { margin: 0; }
+.tour-export p { color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 820px) {
   button.tour-launch { width: 32px; padding: 0; }
   .tour-launch span { display: none; }
@@ -1111,6 +1155,8 @@ body:has(.studio-tour[open]) { overflow: hidden; }
 @media (max-width: 699px) {
   .tour-card { width: calc(100% - 24px); }
   .tour-actions button, .tour-jump { min-height: 42px; }
+  .tour-stage::after { content: ""; display: block; height: 40dvh; }
 }
-.tour-language { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; padding-block: 8px; margin: -4px 0 12px; border-block: 1px solid var(--line); }
-.tour-language select { width: auto; min-height: 34px; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-tour *, .studio-tour *::before, .studio-tour *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

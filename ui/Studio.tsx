@@ -124,7 +124,7 @@ function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
     </Modal>
   );
 }
-function workspacePage(route: string, ctx: Context) {
+function workspacePage(route: string, ctx: Context, initialSearch?: string) {
   const [page, id, tab, routeLocale] = route.split("/");
   return page === "dashboard" ? (
     <Dashboard ctx={ctx} />
@@ -162,7 +162,7 @@ function workspacePage(route: string, ctx: Context) {
       "history",
       "notifications",
     ].includes(page) ? (
-    <Catalog key={route} type={page} ctx={ctx} />
+    <Catalog key={route} type={page} ctx={ctx} initialSearch={initialSearch} />
   ) : (
     <Empty title="Раздел не найден">
       <button onClick={() => nav("dashboard")}>К обзору</button>
@@ -283,7 +283,9 @@ export default function Studio() {
       <WorkspaceShell
         key={me.user.id}
         route={route}
-        renderTourPage={(path) => workspacePage(path, ctx)}
+        renderTourPage={(path, navigate, action, search) =>
+          workspacePage(path, { ...ctx, navigate, action }, search)
+        }
         me={me}
         active={active}
         pending={stats.data?.stats.pending || 0}

@@ -1,4 +1,5 @@
 "use client";
+import { tr } from "@/lib/i18n";
 import { roles } from "@/lib/roles";
 import AsoPortfolio from "./AsoPortfolio";
 import AsoKnowledge from "./AsoKnowledge";
@@ -31,16 +32,18 @@ import {
 import { Badge, Empty, Head, Loading, Pager, Panel } from "./common";
 export default function Catalog({
   type,
+  initialSearch = "",
   ctx,
   app,
   brand,
 }: {
   type: string;
+  initialSearch?: string;
   ctx: Context;
   app?: string;
   brand?: string;
 }) {
-  const [search, setSearch] = useState(""),
+  const [search, setSearch] = useState(initialSearch),
     [status, setStatus] = useState(""),
     [brandFilter, setBrandFilter] = useState(brand || ""),
     [page, setPage] = useState(1),
@@ -223,17 +226,16 @@ export default function Catalog({
         </>
       )}
       {qualityHome && (
-        <div
-          className="view-switch"
-          data-tour-anchor="quality-views"
-          aria-label="Область проверок"
-        >
+        <div className="view-switch" aria-label="Область проверок">
           {[
             ["analysis", "По приложениям"],
             ["versions", "По версиям"],
           ].map(([v, name]) => (
             <button
               key={v}
+              data-tour-anchor={
+                v === "versions" ? "quality-versions" : undefined
+              }
               aria-pressed={(analyze ? "analysis" : "versions") === v}
               onClick={() => {
                 setStatus("");
@@ -242,7 +244,7 @@ export default function Catalog({
                 setExtra({ view: v });
               }}
             >
-              {name}
+              {tr(name)}
             </button>
           ))}
         </div>
@@ -260,6 +262,7 @@ export default function Catalog({
             Анализ текстов
           </button>
           <button
+            data-tour-anchor="registry"
             aria-pressed={!analyze && !grid}
             onClick={() => {
               setGrid(false);
@@ -267,7 +270,7 @@ export default function Catalog({
               setPage(1);
             }}
           >
-            Реестр
+            {tr("Реестр")}
           </button>
           <button aria-pressed={grid} onClick={() => setGrid(true)}>
             Карточки
@@ -276,10 +279,11 @@ export default function Catalog({
       )}
       <section className="panel">
         <div className="toolbar">
-          <div className="searchbox" data-tour-anchor="catalog-search">
+          <div className="searchbox">
             <Search size={15} />
             <input
-              aria-label="Поиск по разделу"
+              data-tour-anchor="catalog-search"
+              aria-label={tr("Поиск по разделу")}
               placeholder={
                 type === "applications"
                   ? "Название, пакет или бренд…"
@@ -296,15 +300,13 @@ export default function Catalog({
             />
           </div>
           {["assets", "applications", "quality", "reviews"].includes(type) && (
-            <label
-              className="filter"
-              data-tour-anchor={
-                type === "reviews" ? "review-status" : undefined
-              }
-            >
+            <label className="filter">
               <Filter size={13} />
               <select
-                aria-label="Статус"
+                data-tour-anchor={
+                  type === "reviews" ? "review-status" : undefined
+                }
+                aria-label={tr("Статус")}
                 value={status}
                 onChange={(e) => {
                   setStatus(e.target.value);
@@ -350,7 +352,9 @@ export default function Catalog({
           )}
           {(type === "applications" || analyze) && (
             <details className="filter-extra">
-              <summary>Ещё фильтры</summary>
+              <summary data-tour-anchor="more-filters">
+                {tr("Ещё фильтры")}
+              </summary>
               <div className="two">
                 {[
                   ["locale", "Локаль"],
@@ -426,7 +430,8 @@ export default function Catalog({
               {type !== "applications" && (
                 <div className="seg">
                   <button
-                    aria-label="Таблица"
+                    data-tour-anchor="asset-table"
+                    aria-label={tr("Таблица")}
                     className={!grid ? "on" : ""}
                     onClick={() => setGrid(false)}
                   >
@@ -832,7 +837,7 @@ export function ApplicationPage({
           onClick={() => ctx.action("exports", r)}
         >
           <FileDown size={15} />
-          Экспорт
+          {tr("Экспорт")}
         </button>
       </Head>
       <div className="tabs">
@@ -850,9 +855,10 @@ export function ApplicationPage({
           <button
             key={k}
             className={(tab || "overview") === k ? "on" : ""}
-            onClick={() => nav("application/" + id + "/" + k)}
+            data-tour-anchor={"tab-" + k}
+            onClick={() => (ctx.navigate ?? nav)("application/" + id + "/" + k)}
           >
-            {v}
+            {tr(v)}
           </button>
         ))}
       </div>
@@ -863,8 +869,13 @@ export function ApplicationPage({
           {r.locales.map((l) => (
             <div className="flow" key={l}>
               <b>{l}</b>
-              <button onClick={() => nav("application/" + r.id + "/aso/" + l)}>
-                Открыть редактор
+              <button
+                data-tour-anchor={"editor-" + l}
+                onClick={() =>
+                  (ctx.navigate ?? nav)("application/" + r.id + "/aso/" + l)
+                }
+              >
+                {tr("Открыть редактор")}
               </button>
             </div>
           ))}
@@ -892,9 +903,10 @@ export function ApplicationPage({
               <dd>
                 <button
                   className="link"
-                  onClick={() => nav("brand/" + r.brand_id)}
+                  data-tour-anchor="brand-profile"
+                  onClick={() => (ctx.navigate ?? nav)("brand/" + r.brand_id)}
                 >
-                  Открыть профиль
+                  {tr("Открыть профиль")}
                 </button>
               </dd>
             </dl>

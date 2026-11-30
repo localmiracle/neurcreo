@@ -25,7 +25,8 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import WorkspaceTour, { tourSteps } from "./WorkspaceTour";
+import WorkspaceTour from "./WorkspaceTour";
+import { tourChapters, type TourRenderer } from "./tourLessons";
 import { type Me, label } from "@/lib/client";
 import { tr } from "@/lib/i18n";
 import { Brand } from "./common";
@@ -72,7 +73,7 @@ interface Props {
   me: Me;
   active: string;
   route: string;
-  renderTourPage: (route: string) => ReactNode;
+  renderTourPage: TourRenderer;
   pending: number;
   appearance: ReactNode;
   children: ReactNode;
@@ -110,8 +111,9 @@ export default function WorkspaceShell({
   const launch = useRef<HTMLButtonElement>(null);
   const originalScroll = useRef(0);
   const touring = tour?.scope === tourKey;
-  const steps = tourSteps(me.user.role);
-  const active = touring ? steps[tour.index].route : currentModule;
+  const steps = tourChapters;
+  const [tourModule, setTourModule] = useState("brands");
+  const active = touring ? tourModule : currentModule;
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("tour") !== "1") return;
@@ -414,8 +416,8 @@ export default function WorkspaceShell({
         {touring && (
           <WorkspaceTour
             key={tourKey}
-            role={me.user.role}
             origin={route}
+            showSection={setTourModule}
             renderPage={renderTourPage}
             index={tour.index}
             move={moveTour}

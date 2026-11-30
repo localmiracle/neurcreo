@@ -6,9 +6,80 @@ export const uiLocale = (): UiLocale =>
     : "ru";
 const en: Record<string, string> = {
   "Тур по студии": "Studio tour",
-  "Попробуйте сменить локаль": "Try another locale",
+  "Нажмите «Открыть профиль» в параметрах листинга. Здесь команда хранит правила бренда.":
+    "Select Open profile in the listing details to find the brand guidelines.",
+  "Профиль открыт. Здесь можно сверить тон текстов, ключевые слова и визуальные референсы.":
+    "The brand profile is open. Check the writing style, keywords and visual references here.",
+  "Введите название бренда в строке поиска и нажмите Enter.":
+    "Type a brand name in the search field and press Enter.",
+  "Поиск применён. Когда команда добавит бренд, его профиль можно будет открыть из результатов.":
+    "Search applied. Once the team adds a brand, you can open its profile from these results.",
+  "Нажмите на название приложения в каталоге, чтобы открыть его карточку.":
+    "Select the application name in the catalog to open its details.",
+  "Карточка открыта. В ней собраны функции приложения, локали и разделы с материалами.":
+    "Application details are open. Find verified features, languages and assets here.",
+  "Переключите каталог в режим «Реестр».": "Select Registry in the catalog.",
+  "Реестр открыт. Здесь будут видны бренды, языки и статусы приложений.":
+    "Registry is open. It lists each application's brand, languages and status.",
+  "Откройте вкладку «Креативы» в карточке приложения.":
+    "Open the Creatives tab in the application.",
+  "Галерея открыта. Здесь хранятся версии иконок, обложек и скриншотов.":
+    "The gallery is open. It holds versions of icons, feature graphics and screenshots.",
+  "Нажмите значок таблицы в библиотеке ассетов.":
+    "Select the table icon in the asset library.",
+  "Включена таблица. Здесь можно сравнивать типы материалов, версии и статусы.":
+    "Table view is active. Compare asset types, versions and statuses here.",
+  "В поле локализации выберите {locale}.":
+    "Choose {locale} in the locale selector.",
+  "Откройте редактор для локали {locale}.": "Open the editor for {locale}.",
+  "Открыта версия для {locale}. У неё свои название, краткое и полное описания.":
+    "The {locale} listing is open with its own title, short description and full description.",
+  "Раскройте «Ещё фильтры», чтобы найти фильтр по локали.":
+    "Open More filters to find the locale filter.",
+  "Здесь можно сузить каталог до одного языка. У каждой локали приложения будет свой текст.":
+    "Filter the catalog by language here. Each application locale has its own listing.",
+  "Нажмите «По версиям», чтобы перейти от сводки к проверкам отдельных текстов.":
+    "Select By version to see checks for individual listings.",
+  "Вы видите отчёты по версиям. Они помогают найти ограничения, проверить ключи и сходство текстов.":
+    "Version reports are open. Use them to review limits, keyword usage and text similarity.",
+  "В фильтре статуса выберите «Утверждено».":
+    "Choose Approved in the status filter.",
+  "Фильтр применён. В списке остаются только утверждённые командой версии.":
+    "Filter applied. The list now shows only versions the team has approved.",
+  "Нажмите «Экспорт» в карточке приложения, чтобы открыть параметры комплекта.":
+    "Select Export in the application to open the package options.",
+  "Выберите JSON в поле формата, чтобы подготовить манифест и метаданные.":
+    "Choose JSON in the format selector for a manifest and metadata.",
+  "Формат выбран. В рабочем экспорте JSON содержит манифест и метаданные, а ZIP также включает изображения.":
+    "Format selected. In a live export, JSON includes the manifest and metadata. ZIP also includes the images.",
+  "Пропустить шаг": "Skip step",
+  "Шаг выполнен": "Step complete",
+  "Параметры экспорта": "Export options",
+  "Учебный экспорт": "Export practice",
+  "Элемент недоступен. Повторите загрузку или пропустите шаг.":
+    "This control is unavailable. Retry or skip this step.",
+  "Загружаем рабочую область…": "Loading workspace…",
+  "Открыть профиль": "Open profile",
+  "Открыть редактор": "Open editor",
+  Реестр: "Registry",
+  "По версиям": "By version",
+  "По приложениям": "By application",
+  "Ещё фильтры": "More filters",
+  Таблица: "Table",
+  "Найти элемент": "Locate control",
+  "Повторить загрузку": "Retry loading",
   "Карточка приложения недоступна. Тур покажет разделы студии.":
     "Application details are unavailable. You can still explore the studio sections.",
+  "Только утверждённые": "Approved versions only",
+  "Последние версии с маркировкой DRAFT": "Latest versions marked DRAFT",
+  "ZIP · полный комплект": "ZIP · complete package",
+  "JSON · манифест и метаданные": "JSON · manifest and metadata",
+  "CSV · метаданные": "CSV · metadata",
+  Формат: "Format",
+  Версии: "Versions",
+  "Поиск по разделу": "Search this section",
+  "Сейчас выбрано «{value}».": "Current selection: {value}.",
+  "Поле поиска пока пустое.": "The search field is empty.",
   Тур: "Tour",
   "Закрыть тур": "Close tour",
   "Предыдущий шаг": "Previous step",
@@ -21,36 +92,6 @@ const en: Record<string, string> = {
   "Проверка метаданных": "Metadata checks",
   "Согласование версий": "Version approval",
   "Экспорт комплекта": "Export the listing",
-  "Начните с бренда. В его профиле команда хранит тон текстов, палитру и референсы для будущих материалов.":
-    "Start with a brand. Its profile holds the team's tone of voice, color palette and references for new assets.",
-  "Найдите бренд команды. В его профиле собраны правила для текстов, палитра и визуальные референсы.":
-    "Find your team's brand. Its profile contains writing guidelines, a color palette and visual references.",
-  "Добавьте приложение в каталог. Укажите бренд, целевые языки и подтверждённые функции — на них будут опираться редакторы.":
-    "Add an application to the catalog. Set its brand, target languages and verified features for the editors to use.",
-  "Найдите приложение по названию или пакету. В карточке собраны его функции, языки и все версии материалов.":
-    "Find an application by name or package. Open it to see its features, languages and asset versions.",
-  "Когда в каталоге появится приложение, выберите его здесь. В галерее будут храниться иконки, обложки и скриншоты.":
-    "Once the catalog has an application, select it here. Its gallery will hold icons, feature graphics and screenshots.",
-  "В галерее можно сравнить варианты и открыть нужную версию. Для новых креативов загрузите исходник или выберите генерацию.":
-    "Compare variants in the gallery and open a version. To make new artwork, upload a source image or choose generation.",
-  "В галерее собраны варианты иконок, обложек и скриншотов. Откройте версию, чтобы посмотреть её размеры и историю.":
-    "The gallery holds icon, feature graphic and screenshot variants. Open a version to see its dimensions and history.",
-  "Выберите приложение в ASO Studio, чтобы открыть его языковые версии. У каждой локали свои название и описания.":
-    "Select an application in ASO Studio to open its language versions. Each locale has its own title and descriptions.",
-  "Выберите язык листинга. Редактор откроет последнюю версию этой локали, а после сохранения правки появятся в истории.":
-    "Choose the listing language to open its latest version. Saving an edit adds a new version to its history.",
-  "Переключите язык, чтобы посмотреть название, описания и отчёт именно этой версии листинга.":
-    "Switch languages to see the title, descriptions and report for that listing version.",
-  "Переключайтесь между сводкой по приложениям и отдельными версиями. В отчёте можно проверить ограничения, плотность ключей и совпадения текстов.":
-    "Switch between the application overview and individual versions. Open a report to check limits, keyword density and matching text.",
-  "Фильтр показывает версии на согласовании. Откройте материал, чтобы изучить замечания. Решение принимает специалист с правами на этот тип материала.":
-    "Use the filter to find versions awaiting approval. Open one to review the feedback. A specialist with the right permissions makes the decision.",
-  "Фильтр помогает найти версию на согласовании или увидеть принятое решение. В карточке версии доступна история комментариев.":
-    "Use the filter to find a version awaiting approval or look up a decision. Open a version to see its comment history.",
-  "Экспорт в карточке приложения собирает утверждённые тексты и изображения в ZIP. Внутри также будут манифест версий и отчёт качества.":
-    "Export the application to package its approved text and artwork in a ZIP. The archive also includes a version manifest and quality report.",
-  "Когда появятся приложение и утверждённые материалы, откройте его карточку и нажмите «Экспорт», чтобы скачать готовый комплект.":
-    "Once an application has approved materials, open it and select Export to download its listing package.",
   "Вход в студию": "Sign in to the studio",
   "Горный пейзаж, иконка с компасом и экран с картой тропы":
     "A mountain landscape, compass icon and trail map screen",

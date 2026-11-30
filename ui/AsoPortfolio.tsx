@@ -109,7 +109,11 @@ export default function AsoPortfolio({
                     </td>
                   )}
                   <td className="app-cell">
-                    <a href={"#application/" + r.id} className="app-identity">
+                    <a
+                      href={"#application/" + r.id}
+                      data-tour-anchor={"open-app-" + r.id}
+                      className="app-identity"
+                    >
                       <span className="app-symbol">
                         {r.cover_id ? (
                           <img

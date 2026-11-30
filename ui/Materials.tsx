@@ -974,7 +974,7 @@ function LocaleEditor({
       initial={latest.data.items[0]}
       changeLocale={(value) =>
         routed
-          ? nav("application/" + app.id + "/aso/" + value)
+          ? (ctx.navigate ?? nav)("application/" + app.id + "/aso/" + value)
           : setSelection(value)
       }
     />

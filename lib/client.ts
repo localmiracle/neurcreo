@@ -351,6 +351,7 @@ export type Context = {
   me: Me;
   revision: number;
   action: Action;
+  navigate?: typeof nav;
   refresh: () => void;
   notify: (s: string) => void;
 };

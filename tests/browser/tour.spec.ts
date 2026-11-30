@@ -68,6 +68,7 @@ async function capture(page: Page, name: string) {
 test("Семь шагов на реальном приложении, пропуск, продолжение и сохранность черновика", async ({
   page,
 }) => {
+  test.setTimeout(120000);
   const key = await owner(page);
   const b = await command(page, "brands", {
     name: "TEST Альпинизм",
@@ -78,7 +79,7 @@ test("Семь шагов на реальном приложении, пропу
     brand_id: b.id,
     package: "test.tour.p" + key,
     facts: "Карта троп",
-    locales: ["ru-RU", "en-US"],
+    locales: ["ru-RU", "en-US", "de-DE"],
   });
   const origin = "/#application/" + app.id + "/aso/en-US";
   await page.goto(origin);
@@ -103,65 +104,109 @@ test("Семь шагов на реальном приложении, пропу
     "Экспорт комплекта",
   ];
   const anchors = [
-    "new-brand",
-    "new-application",
-    "gallery",
+    "brand-profile",
+    "open-app-" + app.id,
+    "tab-creative",
     "listing-locale",
-    "quality-views",
+    "quality-versions",
     "review-status",
     "export",
   ];
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Далее", exact: true });
+  const target = (key: string) =>
+    dialog.locator('[data-tour-anchor="' + key + '"]');
   for (let i = 0; i < stepTitles.length; i++) {
     await inspectStep(page, anchors[i], stepTitles[i]);
+    await expect(next).toHaveCount(0);
     if (i === 0) {
       await expect(
-        page.getByRole("button", { name: "Предыдущий шаг" }),
+        dialog.getByRole("button", { name: "Предыдущий шаг" }),
       ).toBeDisabled();
       await page.keyboard.press("Control+k");
-      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await page.keyboard.press("ArrowRight");
+      await page.mouse.click(10, 12);
+      await expect(dialog).toHaveCount(1);
+      await expect(
+        dialog.getByRole("heading", { name: stepTitles[i] }),
+      ).toBeVisible();
+      await expect(next).toHaveCount(0);
       await capture(page, "desktop-brand");
-    }
-    if (i === 2) {
+      await dialog.getByRole("button", { name: "Найти элемент" }).click();
+      await expect(target(anchors[i])).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog.locator(".tour-content")).toContainText(
+        "TEST Альпинизм",
+      );
+    } else if (i === 2) {
       await page.keyboard.press("Escape");
       await expect(launch).toBeFocused();
       await expect(title).toHaveValue("My unsaved listing");
       await launch.click();
       await inspectStep(page, anchors[i], stepTitles[i]);
-      await page.keyboard.press("ArrowLeft");
+      await dialog.getByRole("button", { name: "Предыдущий шаг" }).click();
       await inspectStep(page, anchors[i - 1], stepTitles[i - 1]);
-      await page.keyboard.press("ArrowRight");
+      await dialog.getByRole("button", { name: "Пропустить шаг" }).click();
       await inspectStep(page, anchors[i], stepTitles[i]);
-    }
-    if (i === 3) {
-      const language = page.getByRole("combobox", {
-        name: "Попробуйте сменить локаль",
-      });
-      await language.selectOption("en-US");
-      await expect(
-        page.locator(
-          ".desk-main .content:visible [data-tour-anchor=listing-locale]",
-        ),
-      ).toHaveValue("en-US");
-      await inspectStep(page, anchors[i], stepTitles[i]);
+      await target(anchors[i]).click();
+      await expect(dialog.locator("[data-tour-anchor=gallery]")).toBeVisible();
+    } else if (i === 3) {
       await capture(page, "listing-language");
-    }
-    if (i === 3 && process.env.TOUR_AXE) {
-      await page.addScriptTag({ path: process.env.TOUR_AXE });
-      const issues = await page.evaluate(async () =>
-        (
-          await (
-            window as unknown as { axe: typeof import("axe-core") }
-          ).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"] })
-        ).violations.map((v) => v.id),
+      if (process.env.TOUR_AXE) {
+        await page.addScriptTag({ path: process.env.TOUR_AXE });
+        const issues = await page.evaluate(async () =>
+          (
+            await (
+              window as unknown as { axe: typeof import("axe-core") }
+            ).axe.run(document, {
+              runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
+            })
+          ).violations.map((v) => ({
+            id: v.id,
+            nodes: v.nodes.map((n) => n.target),
+          })),
+        );
+        expect(issues).toEqual([]);
+      }
+      await target(anchors[i]).selectOption("de-DE");
+      await expect(dialog.locator("#tour-instruction")).toContainText(
+        "Сейчас выбрано «de-DE»",
       );
-      expect(issues).toEqual([]);
+      await expect(next).toHaveCount(0);
+      await target(anchors[i]).selectOption("en-US");
+      await expect(target(anchors[i])).toHaveValue("en-US");
+    } else if (i === 5) {
+      await target(anchors[i]).selectOption("draft");
+      await expect(dialog.locator("#tour-instruction")).toContainText(
+        "Сейчас выбрано «Черновик»",
+      );
+      await expect(next).toHaveCount(0);
+      await target(anchors[i]).selectOption("approved");
+      await expect(target(anchors[i])).toHaveValue("approved");
+    } else if (i === 6) {
+      await target(anchors[i]).click();
+      await inspectStep(page, "export-format", stepTitles[i]);
+      await target("export-format").selectOption("csv");
+      await expect(
+        dialog.getByRole("button", { name: "Завершить тур" }),
+      ).toHaveCount(0);
+      await target("export-format").selectOption("json");
+    } else {
+      await target(anchors[i]).click();
+      if (i === 1)
+        await expect(dialog.locator(".tour-content")).toContainText(
+          "Карта троп",
+        );
+      if (i === 4)
+        await expect(target(anchors[i])).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
     }
-    await page
-      .getByRole("button", {
-        name: i === 6 ? "Завершить тур" : "Далее",
-        exact: true,
-      })
-      .click();
+    const advance =
+      i === 6 ? dialog.getByRole("button", { name: "Завершить тур" }) : next;
+    await expect(advance).toBeFocused();
+    await advance.click();
   }
   await expect(launch).toBeFocused();
   await expect(title).toHaveValue("My unsaved listing");
@@ -199,6 +244,7 @@ test("Мобильный тур наблюдателя в пустом прос�
     baseURL,
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
+    hasTouch: true,
   });
   try {
     const guest = await context.newPage();
@@ -217,25 +263,47 @@ test("Мобильный тур наблюдателя в пустом прос�
       .getByRole("button", { name: "Studio tour", exact: true })
       .click();
     await inspectStep(guest, "catalog-search", "Brand profile");
-    await expect(guest.getByRole("dialog")).toContainText(
-      "Find your team's brand",
-    );
-    const jump = guest.getByRole("combobox", { name: "Jump to step" });
-    await jump.selectOption("2");
-    await inspectStep(guest, "choose-app", "Listing artwork");
+    const dialog = guest.getByRole("dialog");
+    const control = (key: string) =>
+      dialog.locator('[data-tour-anchor="' + key + '"]');
+    await expect(control("catalog-search")).toBeFocused();
+    await guest.keyboard.press("Enter");
+    await expect(
+      dialog.getByRole("button", { name: "Next", exact: true }),
+    ).toHaveCount(0);
+    await control("catalog-search").fill("Example brand");
+    await guest.keyboard.press("Enter");
+    const next = dialog.getByRole("button", { name: "Next", exact: true });
+    await next.tap();
+    await inspectStep(guest, "registry", "Application details");
+    await control("registry").tap();
+    await next.tap();
+    await inspectStep(guest, "asset-table", "Listing artwork");
     await capture(guest, "empty-mobile-dark");
-    await guest.getByRole("button", { name: "Close tour" }).click();
-    await guest.reload();
-    await guest
-      .getByRole("button", { name: "Studio tour", exact: true })
-      .click();
-    await inspectStep(guest, "choose-app", "Listing artwork");
-    await jump.selectOption("6");
-    await inspectStep(guest, "catalog-search", "Export the listing");
-    await expect(guest.getByRole("dialog")).toContainText(
-      "Once an application has approved materials",
+    await expect(dialog.locator(".tour-ring")).toHaveCSS(
+      "transition-duration",
+      "0s",
     );
-    await guest.getByRole("button", { name: "Finish tour" }).click();
+    for (let n = 0; n < 8; n++) {
+      await guest.keyboard.press("Tab");
+      expect(
+        await dialog.evaluate((el) => el.contains(document.activeElement)),
+      ).toBe(true);
+    }
+    await dialog.getByRole("button", { name: "Close tour" }).tap();
+    await guest.reload();
+    await guest.getByRole("button", { name: "Studio tour", exact: true }).tap();
+    await inspectStep(guest, "asset-table", "Listing artwork");
+    await control("asset-table").tap();
+    await next.tap();
+    await inspectStep(guest, "more-filters", "Listing languages");
+    await control("more-filters").tap();
+    await expect(dialog.locator(".filter-extra")).toHaveAttribute("open", "");
+    const jump = dialog.getByRole("combobox", { name: "Jump to step" });
+    await jump.selectOption("6");
+    await inspectStep(guest, "export-format", "Export the listing");
+    await control("export-format").selectOption("json");
+    await dialog.getByRole("button", { name: "Finish tour" }).tap();
     await expect(guest.getByRole("dialog")).toHaveCount(0);
   } finally {
     await context.close();
@@ -258,16 +326,16 @@ test("Ссылка запускает тур после входа, ошибка
     .getByLabel("Пароль", { exact: true })
     .fill("TEST-only-password-123");
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await inspectStep(page, "new-brand", "Профиль бренда");
+  await inspectStep(page, "catalog-search", "Профиль бренда");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("status")).toContainText(
+  await expect(dialog.locator(".tour-note")).toContainText(
     "Карточка приложения недоступна",
   );
   await expect(page).toHaveURL(/\?source=help#knowledge$/);
   await page
     .getByRole("combobox", { name: "Перейти к шагу" })
     .selectOption("6");
-  await inspectStep(page, "catalog-search", "Экспорт комплекта");
+  await inspectStep(page, "export-format", "Экспорт комплекта");
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("heading", { name: "База знаний", exact: true }).first(),
@@ -275,5 +343,54 @@ test("Ссылка запускает тур после входа, ошибка
   await page.reload();
   await expect(dialog).toHaveCount(0);
   await page.goto("/?tour=1#knowledge");
-  await inspectStep(page, "new-brand", "Профиль бренда");
+  await inspectStep(page, "catalog-search", "Профиль бренда");
+});
+
+test("Ошибка перехода, повторная загрузка и редактор с одной локалью", async ({
+  page,
+}) => {
+  const key = await owner(page);
+  const b = await command(page, "brands", { name: "TEST Brand", profile: {} });
+  const app = await command(page, "applications", {
+    name: "TEST 一つ",
+    brand_id: b.id,
+    package: "test.tour.single" + key,
+    facts: "TEST facts",
+    locales: ["ja-JP"],
+  });
+  await page.route(
+    "**/api/brand?id=" + b.id,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { message: "TEST interrupted" } },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/?tour=1#application/" + app.id);
+  const dialog = page.getByRole("dialog");
+  await inspectStep(page, "brand-profile", "Профиль бренда");
+  await dialog.locator("[data-tour-anchor=brand-profile]").click();
+  await expect(
+    dialog.getByRole("button", { name: "Повторить загрузку" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Далее", exact: true }),
+  ).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Повторить загрузку" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Далее", exact: true }),
+  ).toBeFocused();
+  await expect(dialog.locator(".tour-content")).toContainText("TEST Brand");
+  await dialog
+    .getByRole("combobox", { name: "Перейти к шагу" })
+    .selectOption("3");
+  await inspectStep(page, "editor-ja-JP", "Тексты по локалям");
+  await dialog.locator("[data-tour-anchor=editor-ja-JP]").click();
+  await expect(dialog.locator("[data-tour-anchor=listing-locale]")).toHaveValue(
+    "ja-JP",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Далее", exact: true }),
+  ).toBeFocused();
 });

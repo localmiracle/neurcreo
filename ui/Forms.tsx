@@ -12,9 +12,31 @@ import {
   label,
 } from "@/lib/client";
 import { Field, Modal } from "./common";
+import { tr } from "@/lib/i18n";
 import { kinds } from "@/lib/schema";
 export const dataOf = (form: HTMLFormElement) =>
   Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
+export function ExportOptions() {
+  return (
+    <>
+      <Field title="Версии">
+        <select name="scope">
+          <option value="approved">{tr("Только утверждённые")}</option>
+          <option value="draft">
+            {tr("Последние версии с маркировкой DRAFT")}
+          </option>
+        </select>
+      </Field>
+      <Field title="Формат">
+        <select name="format" data-tour-anchor="export-format">
+          <option value="zip">{tr("ZIP · полный комплект")}</option>
+          <option value="json">{tr("JSON · манифест и метаданные")}</option>
+          <option value="csv">{tr("CSV · метаданные")}</option>
+        </select>
+      </Field>
+    </>
+  );
+}
 export function SelectEntity({
   type,
   name,
@@ -520,21 +542,7 @@ export function GeneralForm({
                 defaultValue={item?.id}
               />
             </Field>
-            <Field title="Версии">
-              <select name="scope">
-                <option value="approved">Только утверждённые</option>
-                <option value="draft">
-                  Последние версии с маркировкой DRAFT
-                </option>
-              </select>
-            </Field>
-            <Field title="Формат">
-              <select name="format">
-                <option value="zip">ZIP · полный комплект</option>
-                <option value="json">JSON · манифест и метаданные</option>
-                <option value="csv">CSV · метаданные</option>
-              </select>
-            </Field>
+            <ExportOptions />
           </>
         )}
         {mode === "knowledge" && (

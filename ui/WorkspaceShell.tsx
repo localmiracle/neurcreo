@@ -1,0 +1,312 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Activity,
+  Bell,
+  BookOpen,
+  Boxes,
+  ChevronDown,
+  GalleryHorizontalEnd,
+  Layers3,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ScanLine,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Smartphone,
+  TextCursorInput,
+  WandSparkles,
+  Workflow,
+  X,
+} from "lucide-react";
+import { type Me, label } from "@/lib/client";
+import { tr } from "@/lib/i18n";
+import { Brand, Mark } from "./common";
+
+export const groups: {
+  title: string;
+  items: [string, typeof LayoutDashboard][];
+}[] = [
+  {
+    title: "Пространство",
+    items: [
+      ["dashboard", LayoutDashboard],
+      ["applications", Smartphone],
+      ["brands", Boxes],
+    ],
+  },
+  {
+    title: "Студии",
+    items: [
+      ["creative", WandSparkles],
+      ["aso", TextCursorInput],
+    ],
+  },
+  {
+    title: "Производство",
+    items: [
+      ["assets", GalleryHorizontalEnd],
+      ["quality", ScanLine],
+      ["reviews", ShieldCheck],
+      ["automation", Workflow],
+    ],
+  },
+  {
+    title: "Управление",
+    items: [
+      ["analytics", Activity],
+      ["knowledge", BookOpen],
+      ["settings", Settings2],
+    ],
+  },
+];
+
+interface Props {
+  me: Me;
+  active: string;
+  pending: number;
+  appearance: ReactNode;
+  children: ReactNode;
+  search: () => void;
+  switchOrg: (id: string) => Promise<void>;
+  logout: () => Promise<void>;
+}
+export default function WorkspaceShell({
+  me,
+  active,
+  pending,
+  appearance,
+  children,
+  search,
+  switchOrg,
+  logout,
+}: Props) {
+  const [compact, setCompact] = useState(
+    () => localStorage.getItem("studio-compact-nav") === "true",
+  );
+  const [mobile, setMobile] = useState(false),
+    [switching, setSwitching] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null),
+    menuTrigger = useRef<HTMLButtonElement>(null);
+  const workspace = me.orgs.find((o) => o.id === me.user.org_id);
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⌘ K"
+    : "Ctrl K";
+  useEffect(() => {
+    if (!mobile) return;
+    const el = dialog.current,
+      trigger = menuTrigger.current;
+    el?.showModal();
+    const desktop = window.matchMedia("(min-width: 821px)");
+    const resize = () => {
+      if (desktop.matches) setMobile(false);
+    };
+    desktop.addEventListener("change", resize);
+    return () => {
+      desktop.removeEventListener("change", resize);
+      el?.close();
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [mobile]);
+  function links(inDrawer: boolean) {
+    return (
+      <>
+        <nav className="desk-nav" aria-label={tr("Основная навигация")}>
+          {groups.map((g) => (
+            <section key={g.title} aria-label={tr(g.title)}>
+              <h2>{tr(g.title)}</h2>
+              {g.items.map(([key, Icon]) => (
+                <a
+                  key={key}
+                  href={"#" + key}
+                  aria-label={label(key)}
+                  title={label(key)}
+                  data-module={key}
+                  aria-current={active === key ? "page" : undefined}
+                  onClick={() => {
+                    if (inDrawer) setMobile(false);
+                  }}
+                >
+                  <span className="nav-glyph">
+                    <Icon size={17} strokeWidth={1.8} aria-hidden />
+                  </span>
+                  <span className="nav-title">{label(key)}</span>
+                  {key === "reviews" && pending > 0 && (
+                    <span className="nav-count">{pending}</span>
+                  )}
+                </a>
+              ))}
+            </section>
+          ))}
+        </nav>
+        <div className="desk-user">
+          <span className="user-initial" aria-hidden>
+            {me.user.name.trim().slice(0, 1).toLocaleUpperCase()}
+          </span>
+          <div>
+            <strong title={me.user.name}>{me.user.name}</strong>
+            <small>
+              {label(me.user.role === "aso" ? "asoRole" : me.user.role)}
+            </small>
+          </div>
+          <button
+            className="shell-icon"
+            aria-label={tr("Выйти")}
+            title={tr("Выйти")}
+            onClick={logout}
+          >
+            <LogOut size={16} aria-hidden />
+          </button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <div className={"desk" + (compact ? " desk-compact" : "")}>
+      <a
+        className="skip-link"
+        href="#workspace-content"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("workspace-content")?.focus();
+        }}
+      >
+        {tr("К содержимому")}
+      </a>
+      <header className="desk-header">
+        <div className="desk-brand">
+          <button
+            ref={menuTrigger}
+            className="shell-icon drawer-trigger"
+            aria-label={tr("Меню")}
+            aria-expanded={mobile}
+            aria-controls={mobile ? "desk-drawer" : undefined}
+            onClick={() => setMobile(true)}
+          >
+            <Menu size={19} aria-hidden />
+          </button>
+          <a
+            className="brand-home"
+            href="#dashboard"
+            aria-label={tr("App Studio — обзор")}
+          >
+            <Brand />
+          </a>
+          <button
+            className="shell-icon compact-trigger"
+            aria-controls="desk-sidebar"
+            aria-expanded={!compact}
+            title={tr(compact ? "Развернуть меню" : "Свернуть меню")}
+            aria-label={tr(compact ? "Развернуть меню" : "Свернуть меню")}
+            onClick={() => {
+              localStorage.setItem("studio-compact-nav", String(!compact));
+              setCompact(!compact);
+            }}
+          >
+            {compact ? (
+              <PanelLeftOpen size={16} aria-hidden />
+            ) : (
+              <PanelLeftClose size={16} aria-hidden />
+            )}
+          </button>
+        </div>
+        <div className="desk-commands">
+          <label className="desk-org" title={workspace?.name}>
+            <Layers3 className="desk-org-icon" size={16} aria-hidden />
+            <Mark />
+            <span className="desk-org-name" aria-hidden>
+              {workspace?.name}
+            </span>
+            <ChevronDown size={13} aria-hidden />
+            <select
+              aria-label={tr("Рабочее пространство")}
+              value={me.user.org_id}
+              disabled={switching}
+              onChange={async (e) => {
+                const id = e.target.value;
+                setSwitching(true);
+                try {
+                  await switchOrg(id);
+                } finally {
+                  setSwitching(false);
+                }
+              }}
+            >
+              {me.orgs.map((o) => (
+                <option value={o.id} key={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="desk-location">
+            <span aria-hidden>/</span>
+            {label(active)}
+          </div>
+          <button
+            className="desk-search"
+            aria-label={tr("Поиск")}
+            onClick={search}
+          >
+            <Search size={16} aria-hidden />
+            <span>{tr("Поиск в студии")}</span>
+            <kbd aria-hidden>{shortcut}</kbd>
+          </button>
+          <div className="desk-tools">
+            <a
+              className="shell-icon"
+              href="#notifications"
+              aria-label={tr("Уведомления")}
+              title={tr("Уведомления")}
+              aria-current={active === "notifications" ? "page" : undefined}
+            >
+              <Bell size={17} aria-hidden />
+            </a>
+            {appearance}
+          </div>
+        </div>
+      </header>
+      <aside id="desk-sidebar" className="desk-rail">
+        {links(false)}
+      </aside>
+      {mobile && (
+        <dialog
+          ref={dialog}
+          className="desk-drawer"
+          id="desk-drawer"
+          aria-label={tr("Меню")}
+          onCancel={(e) => {
+            e.preventDefault();
+            setMobile(false);
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobile(false);
+          }}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")
+              setMobile(false);
+          }}
+        >
+          <div className="drawer-inner">
+            <div className="drawer-head">
+              <Brand />
+              <button
+                className="shell-icon"
+                aria-label={tr("Закрыть меню")}
+                onClick={() => setMobile(false)}
+              >
+                <X size={19} aria-hidden />
+              </button>
+            </div>
+            {links(true)}
+          </div>
+        </dialog>
+      )}
+      <main className="main desk-main">{children}</main>
+    </div>
+  );
+}

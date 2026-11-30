@@ -25,7 +25,7 @@ test("Тестовый сотрудник создаёт комплект и э�
     .click();
   await page.getByLabel("Название бренда").fill("TEST Бренд");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await page.locator("nav").getByRole("button", { name: "Приложения" }).click();
+  await page.locator("nav").getByRole("link", { name: "Приложения" }).click();
   await page.getByRole("button", { name: "Создать приложение" }).click();
   await page.getByLabel("Название приложения").fill("TEST Каталог");
   await page
@@ -68,7 +68,7 @@ test("Тестовый сотрудник создаёт комплект и э�
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page
     .locator("nav")
-    .getByRole("button", { name: "Обзор", exact: true })
+    .getByRole("link", { name: "Обзор", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Обзор производства" }),
@@ -80,7 +80,7 @@ test("Тестовый сотрудник создаёт комплект и э�
   await page.getByRole("button", { name: "Меню", exact: true }).click();
   await page
     .locator("nav")
-    .getByRole("button", { name: "Настройки", exact: true })
+    .getByRole("link", { name: "Настройки", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "AI-провайдеры" }),

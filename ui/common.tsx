@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import {
-  Asterisk,
   Layers3,
   ChevronLeft,
   ChevronRight,
@@ -14,7 +13,9 @@ import { label } from "@/lib/client";
 export function Mark() {
   return (
     <span className="mark" aria-hidden>
-      <Asterisk size={27} strokeWidth={3} />
+      <svg viewBox="0 0 32 32" width="26" height="26" fill="currentColor">
+        <path d="M3 24 14.4 6h6.7L9.7 24H3Zm12.6-1.6 6.1-9.7L29 24H16.7Z" />
+      </svg>
     </span>
   );
 }
@@ -22,7 +23,7 @@ export function Brand() {
   return (
     <div className="wordmark">
       <Mark />
-      App Studio
+      <span translate="no">App Studio</span>
     </div>
   );
 }
@@ -169,7 +170,7 @@ export function Modal({
       <div className="modal-inner">
         <div className="modal-head">
           <h2 id={titleId}>{tr(title)}</h2>
-          <button className="icon" onClick={close} aria-label="Закрыть">
+          <button className="icon" onClick={close} aria-label={tr("Закрыть")}>
             <X size={18} />
           </button>
         </div>

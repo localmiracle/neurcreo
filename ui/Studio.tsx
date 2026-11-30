@@ -1,29 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
-import {
-  Activity,
-  Bell,
-  BookOpen,
-  Boxes,
-  Check,
-  ChevronsUpDown,
-  ChevronRight,
-  GalleryHorizontalEnd,
-  LayoutDashboard,
-  Layers3,
-  LogOut,
-  Menu,
-  Moon,
-  ScanLine,
-  Search,
-  Settings2,
-  ShieldCheck,
-  Smartphone,
-  Sun,
-  TextCursorInput,
-  WandSparkles,
-  Workflow,
-} from "lucide-react";
+import { Activity, Check, ChevronRight, Search } from "lucide-react";
 import {
   api,
   ApiError,
@@ -36,8 +13,10 @@ import {
   label,
   nav,
 } from "@/lib/client";
-import { tr, uiLocale, setUiLocale } from "@/lib/i18n";
+import { tr, uiLocale, setUiLocale, type UiLocale } from "@/lib/i18n";
 import Auth from "./Auth";
+import AppearanceControls from "./AppearanceControls";
+import WorkspaceShell, { groups } from "./WorkspaceShell";
 import KeywordImport from "./KeywordImport";
 import { Brand, Loading, Modal, Empty } from "./common";
 import Dashboard from "./Dashboard";
@@ -51,35 +30,6 @@ import {
 } from "./Materials";
 import { Analytics, Automation, Settings } from "./Operations";
 import Generation from "./Generation";
-const groups: { title: string; items: [string, typeof LayoutDashboard][] }[] = [
-  {
-    title: "Пространство",
-    items: [
-      ["dashboard", LayoutDashboard],
-      ["applications", Smartphone],
-      ["brands", Boxes],
-    ],
-  },
-  {
-    title: "Производство",
-    items: [
-      ["creative", WandSparkles],
-      ["aso", TextCursorInput],
-      ["assets", GalleryHorizontalEnd],
-      ["quality", ScanLine],
-      ["reviews", ShieldCheck],
-    ],
-  },
-  {
-    title: "Управление",
-    items: [
-      ["automation", Workflow],
-      ["analytics", Activity],
-      ["knowledge", BookOpen],
-      ["settings", Settings2],
-    ],
-  },
-];
 function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
   const [q, setQ] = useState("");
   const apps = useLoad<Page>(
@@ -91,6 +41,15 @@ function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
     assets = useLoad<Page>(
       q ? "materials?size=6&q=" + encodeURIComponent(q) : null,
     );
+  const matches = groups
+    .flatMap((g) => g.items)
+    .filter(([key]) =>
+      label(key).toLocaleLowerCase().includes(q.toLocaleLowerCase()),
+    );
+  const collections = [apps, brands, assets];
+  const error = collections.find((result) => result.error)?.error;
+  const searching =
+    !!q && collections.some((result) => !result.data && !result.error);
   return (
     <Modal title="Поиск в пространстве" close={close}>
       <div className="form-body">
@@ -98,28 +57,41 @@ function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
           <Search size={16} />
           <input
             autoFocus
-            placeholder="Раздел, приложение, бренд, материал…"
+            aria-label={tr("Поиск в пространстве")}
+            placeholder={tr("Раздел, приложение, бренд, материал…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        {groups
-          .flatMap((g) => g.items)
-          .filter(([k]) => label(k).toLowerCase().includes(q.toLowerCase()))
-          .map(([k, Icon]) => (
-            <button
-              className="search-result"
-              key={k}
-              onClick={() => {
-                close();
-                nav(k);
-              }}
-            >
-              <Icon size={15} />
-              {label(k)}
-              <ChevronRight size={14} />
-            </button>
-          ))}
+        {matches.map(([k, Icon]) => (
+          <button
+            className="search-result"
+            key={k}
+            onClick={() => {
+              close();
+              nav(k);
+            }}
+          >
+            <Icon size={15} />
+            {label(k)}
+            <ChevronRight size={14} />
+          </button>
+        ))}
+        {error && (
+          <div role="alert" className="alert">
+            {error}
+          </div>
+        )}
+        {searching && <p role="status">{tr("Идёт поиск…")}</p>}
+        {q &&
+          !searching &&
+          !error &&
+          !matches.length &&
+          collections.every((result) => !result.data?.items.length) && (
+            <p role="status">
+              {tr("Совпадений нет. Попробуйте другое название.")}
+            </p>
+          )}
         {[
           [apps, "application"],
           [brands, "brand"],
@@ -142,8 +114,8 @@ function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
                   {kind === "detail"
                     ? label(r.kind)
                     : kind === "brand"
-                      ? "Бренд"
-                      : "Приложение"}
+                      ? tr("Бренд")
+                      : tr("Приложение")}
                 </small>
               </button>
             )),
@@ -159,13 +131,12 @@ export default function Studio() {
     [route, setRoute] = useState("dashboard"),
     [modal, setModal] = useState<{ mode: string; item?: Entity }>(),
     [toast, setToast] = useState(""),
-    [mobile, setMobile] = useState(false),
+    [locale, setLanguage] = useState<UiLocale>(uiLocale),
     [dark, setDark] = useState(
       () =>
         typeof window !== "undefined" &&
         localStorage.getItem("studio-theme") === "dark",
-    ),
-    [workspace, setWorkspace] = useState(false);
+    );
   const refresh = useCallback(() => setRev((n) => n + 1), []);
   useEffect(() => {
     let alive = true;
@@ -190,7 +161,6 @@ export default function Studio() {
     document.documentElement.lang = uiLocale();
     const route = () => {
       setRoute(location.hash.slice(1) || "dashboard");
-      setMobile(false);
       window.scrollTo(0, 0);
     };
     route();
@@ -204,10 +174,6 @@ export default function Studio() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && me) {
         e.preventDefault();
         setModal({ mode: "search" });
-      }
-      if (e.key === "Escape") {
-        setMobile(false);
-        setWorkspace(false);
       }
     };
     window.addEventListener("keydown", key);
@@ -243,8 +209,23 @@ export default function Studio() {
         <Loading />
       </main>
     );
-  if (!me) return <Auth done={refresh} />;
-  const org = me.orgs.find((v) => v.id === me.user.org_id);
+  const appearance = (
+    <AppearanceControls
+      dark={dark}
+      locale={locale}
+      onLanguage={(v) => {
+        setUiLocale(v);
+        setLanguage(v);
+      }}
+      onTheme={() => {
+        const v = !dark;
+        setDark(v);
+        localStorage.setItem("studio-theme", v ? "dark" : "light");
+        document.documentElement.dataset.theme = v ? "dark" : "light";
+      }}
+    />
+  );
+  if (!me) return <Auth done={refresh} appearance={appearance} />;
   const ctx: Context = {
     me,
     refresh,
@@ -289,170 +270,34 @@ export default function Studio() {
       </Empty>
     );
   return (
-    <div className="shell">
-      <a
-        className="skip-link"
-        href="#workspace-content"
-        onClick={(e) => {
-          e.preventDefault();
-          document.getElementById("workspace-content")?.focus();
+    <>
+      <WorkspaceShell
+        me={me}
+        active={active}
+        pending={stats.data?.stats.pending || 0}
+        appearance={appearance}
+        search={() => setModal({ mode: "search" })}
+        switchOrg={async (id) => {
+          try {
+            await api("switch", { org_id: id });
+            close();
+            nav("dashboard");
+            refresh();
+          } catch (e) {
+            setToast((e as Error).message);
+          }
+        }}
+        logout={async () => {
+          try {
+            await api("logout", {});
+            close();
+            setMe(null);
+            nav("dashboard");
+          } catch (e) {
+            setToast((e as Error).message);
+          }
         }}
       >
-        К содержимому
-      </a>
-      {mobile && (
-        <button
-          className="scrim"
-          aria-label="Закрыть меню"
-          onClick={() => setMobile(false)}
-        />
-      )}
-      <aside
-        id="studio-sidebar"
-        className={"sidebar " + (mobile ? "visible" : "")}
-      >
-        <div className="side-brand">
-          <Brand />
-        </div>
-        <button
-          className="workspace"
-          aria-expanded={workspace}
-          onClick={() => setWorkspace(!workspace)}
-        >
-          <span className="workspace-symbol">
-            <Layers3 size={17} />
-          </span>
-          <span>
-            <small>Рабочее пространство</small>
-            <b>{org?.name}</b>
-          </span>
-          <ChevronsUpDown size={14} />
-        </button>
-        {workspace && (
-          <div className="workspace-pop">
-            {me.orgs.map((o) => (
-              <button
-                key={o.id}
-                onClick={async () => {
-                  try {
-                    await api("switch", { org_id: o.id });
-                    setWorkspace(false);
-                    close();
-                    nav("dashboard");
-                    refresh();
-                  } catch (e) {
-                    setToast((e as Error).message);
-                  }
-                }}
-              >
-                {o.name}
-                {org?.id === o.id && <Check size={14} />}
-              </button>
-            ))}
-          </div>
-        )}
-        <nav>
-          {groups.map((g) => (
-            <section key={g.title}>
-              <h3>{tr(g.title)}</h3>
-              {g.items.map(([k, Icon]) => (
-                <button
-                  className={active === k ? "selected" : ""}
-                  key={k}
-                  onClick={() => nav(k)}
-                >
-                  <Icon size={17} strokeWidth={1.7} />
-                  <span>{label(k)}</span>
-                  {k === "reviews" && !!stats.data?.stats.pending && (
-                    <small>{stats.data.stats.pending}</small>
-                  )}
-                </button>
-              ))}
-            </section>
-          ))}
-        </nav>
-        <div className="side-user">
-          <span className="avatar">
-            {me.user.name.slice(0, 2).toLocaleUpperCase()}
-          </span>
-          <div>
-            <b>{me.user.name}</b>
-            <small>
-              {label(me.user.role === "aso" ? "asoRole" : me.user.role)}
-            </small>
-          </div>
-          <button
-            aria-label="Выйти"
-            className="icon"
-            onClick={async () => {
-              await api("logout", {});
-              close();
-              setMe(null);
-              nav("dashboard");
-            }}
-          >
-            <LogOut size={15} />
-          </button>
-        </div>
-      </aside>
-      <main className="main">
-        <header className="topbar">
-          <button
-            className="icon mobile-toggle"
-            aria-label="Меню"
-            aria-controls="studio-sidebar"
-            aria-expanded={mobile}
-            onClick={() => setMobile(true)}
-          >
-            <Menu size={19} />
-          </button>
-          <div className="breadcrumb">
-            <Layers3 size={15} />
-            <span>{tr("Пространство")}</span>
-            <ChevronRight size={12} />
-            <b>{label(active)}</b>
-          </div>
-          <button
-            className="global-search"
-            aria-label={tr("Поиск")}
-            onClick={() => setModal({ mode: "search" })}
-          >
-            <Search size={14} />
-            <span>{tr("Поиск")}</span>
-            <kbd>⌘ K</kbd>
-          </button>
-          <select
-            className="ui-lang"
-            aria-label="Язык интерфейса"
-            value={uiLocale()}
-            onChange={(e) => {
-              setUiLocale(e.target.value === "en" ? "en" : "ru");
-              refresh();
-            }}
-          >
-            <option value="ru">RU</option>
-            <option value="en">EN</option>
-          </select>
-          <button
-            className="icon"
-            aria-label="Сменить тему"
-            onClick={() => {
-              const v = !dark;
-              setDark(v);
-              localStorage.setItem("studio-theme", v ? "dark" : "light");
-              document.documentElement.dataset.theme = v ? "dark" : "light";
-            }}
-          >
-            {dark ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
-          <button
-            className="icon"
-            aria-label="Уведомления"
-            onClick={() => nav("notifications")}
-          >
-            <Bell size={17} />
-          </button>
-        </header>
         <div
           className="content"
           tabIndex={-1}
@@ -470,7 +315,7 @@ export default function Studio() {
             {stats.data?.stats.running || 0} задач в очереди
           </button>
         </footer>
-      </main>
+      </WorkspaceShell>
       {toast && (
         <div role="status" className="toast">
           <Check size={15} />
@@ -509,7 +354,7 @@ export default function Studio() {
             close={close}
           />
         ))}
-    </div>
+    </>
   );
 }
 function CircleStatus() {

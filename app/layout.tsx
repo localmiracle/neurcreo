@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter/wght.css";
 import "./style.css";
+import "./workspace.css";
 export const metadata: Metadata = {
   title: "App Studio — рабочее пространство",
   description:

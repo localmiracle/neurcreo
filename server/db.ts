@@ -4,7 +4,7 @@ export const db=shared.studioSql??=postgres(process.env.DATABASE_URL||'postgres:
 export type SQL=Pick<typeof db,'json'|'array'|'unsafe'> & postgres.ISql;
 export type Tx=postgres.TransactionSql;
 export const json=(value:unknown)=>db.json(JSON.parse(JSON.stringify(value)));
-export class Problem extends Error{constructor(public status:number,message:string){super(message)}}
+export class Problem extends Error{constructor(public status:number,message:string){super(message);this.name="Problem"}}
 export function check(value:unknown,status:number,message:string):asserts value{if(!value)throw new Problem(status,message)}
 export type Actor={id:string,org_id:string,role:string,name:string,email:string};
 export async function audit(t:Tx,a:Actor,event:string,subject:string,detail:unknown={}){await t`insert into audit_logs(org_id,actor,event,subject,detail) values(${a.org_id},${a.id},${event},${subject},${json(detail)})`;}

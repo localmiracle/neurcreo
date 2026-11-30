@@ -7,11 +7,11 @@ import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 import {check} from './db';
 import {hash} from './auth';
 import {coverCrop} from '../vendor/brand-helper/crop';
-const dir=path.resolve(process.env.ASSET_DIR||'.local/assets');
+const dir=path.resolve(/* turbopackIgnore: true */ process.env.ASSET_DIR||'.local/assets');
 const s3=process.env.STORAGE_DRIVER==='s3'?new S3Client({endpoint:process.env.S3_ENDPOINT||undefined,region:process.env.S3_REGION||'us-east-1',forcePathStyle:true}):null;
 const bucket=process.env.S3_BUCKET||'studio';
-export async function put(key:string,b:Buffer,type:string){if(s3)await s3.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:b,ContentType:type}));else{const p=path.join(dir,key);await mkdir(path.dirname(p),{recursive:true,mode:0o700});await writeFile(p,b,{mode:0o600})}}
-export async function bytes(key:string){check(/^[\w/-]+\.[\w]+$/.test(key),400,'Неверный ключ файла');if(!s3)return readFile(path.join(dir,key));const result=await s3.send(new GetObjectCommand({Bucket:bucket,Key:key}));return Buffer.from(await result.Body!.transformToByteArray())}
+export async function put(key:string,b:Buffer,type:string){if(s3)await s3.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:b,ContentType:type}));else{const p=path.join(dir,key);await mkdir(/* turbopackIgnore: true */ path.dirname(p),{recursive:true,mode:0o700});await writeFile(/* turbopackIgnore: true */ p,b,{mode:0o600})}}
+export async function bytes(key:string){check(/^[\w/-]+\.[\w]+$/.test(key),400,'Неверный ключ файла');if(!s3)return readFile(/* turbopackIgnore: true */ path.join(dir,key));const result=await s3.send(new GetObjectCommand({Bucket:bucket,Key:key}));return Buffer.from(await result.Body!.transformToByteArray())}
 export async function signed(key:string){return s3&&process.env.S3_PUBLIC_ENDPOINT?getSignedUrl(new S3Client({endpoint:process.env.S3_PUBLIC_ENDPOINT,region:process.env.S3_REGION||'us-east-1',forcePathStyle:true}),new GetObjectCommand({Bucket:bucket,Key:key}),{expiresIn:120}):null}
 export const maxFile=12*1024*1024;
 export async function imageFile(org:string,raw:Buffer,mime?:string,size?:[number,number]){

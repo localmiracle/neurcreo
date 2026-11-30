@@ -1,0 +1,13 @@
+'use client';
+import {useEffect,useRef,type ReactNode} from 'react';import {Asterisk,Layers3,ChevronLeft,ChevronRight,X,ArrowUpRight,LoaderCircle} from 'lucide-react';import {label} from '@/lib/client';
+export function Mark(){return <span className="mark" aria-hidden><Asterisk size={27} strokeWidth={3}/></span>}
+export function Brand(){return <div className="wordmark"><Mark/>App Studio</div>}
+export function Badge({value}:{value:string}){return <span className={'badge '+value}><i/>{label(value)}</span>}
+export function Empty({title='Здесь пока пусто',text,children}:{title?:string,text?:string,children?:ReactNode}){return <div className="empty"><div className="empty-icon"><Layers3 size={22}/></div><b>{title}</b>{text&&<p>{text}</p>}{children}</div>}
+export function Loading({error}:{error?:string}){return <div role={error?'alert':'status'} className={error?'alert':'loading'}>{error||<><LoaderCircle className="spin" size={18}/> Загрузка…</>}</div>}
+export function Pager({page,more,set}:{page:number,more:boolean,set:(p:number)=>void}){return page>1||more?<div className="pager"><button disabled={page===1} onClick={()=>set(page-1)}><ChevronLeft size={14}/> Назад</button><span>{page}</span><button disabled={!more} onClick={()=>set(page+1)}>Далее <ChevronRight size={14}/></button></div>:null}
+export function Head({title,desc,children}:{title:string,desc?:string,children?:ReactNode}){return <div className="pagehead"><div><h1>{title}</h1>{desc&&<p>{desc}</p>}</div><div className="actions">{children}</div></div>}
+export function Panel({title,action,children}:{title:string,action?:()=>void,children:ReactNode}){return <section className="panel"><div className="panel-head"><h2>{title}</h2>{action&&<button className="icon" title={'Открыть '+title} onClick={action}><ArrowUpRight size={17}/></button>}</div>{children}</section>}
+export function Modal({title,close,children,wide=false}:{title:string,close:()=>void,children:ReactNode,wide?:boolean}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{const el=ref.current;el?.showModal();return ()=>{el?.close()}},[]);return <dialog ref={ref} className={'modal '+(wide?'wide':'')} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><div className="modal-inner"><div className="modal-head"><h2>{title}</h2><button className="icon" onClick={close} aria-label="Закрыть"><X size={18}/></button></div>{children}</div></dialog>}
+export function Field({title,children}:{title:string,children:ReactNode}){return <label className="field"><span>{title}</span>{children}</label>}
+

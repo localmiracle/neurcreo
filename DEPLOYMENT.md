@@ -35,6 +35,22 @@ Web слушает на хосте 127.0.0.1:3000. PostgreSQL и MinIO дост�
 
 MinIO собирается отдельным образом из проверяемого коммита исходного проекта. В образ включается его AGPL-лицензия. Начальная сборка требует сети и времени на Go-модули. Публичные образы minio/minio и minio/mc на момент проверки реестра потребовали авторизации. Bucket инициализирует AWS SDK. Для промышленного хранилища можно использовать существующий приватный S3 bucket с отдельными ограниченными IAM credentials. [Исходники MinIO](https://github.com/minio/minio/tree/9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a)
 
+## Сервер neurcreo.online
+
+На VPS `187.126.9.22` работает нативная установка с Node.js 24 и PostgreSQL 16. Nginx принимает трафик для `neurcreo.online` и передаёт HTTPS-запросы веб-процессу на `127.0.0.1:3471`. Процессы `neurcreo-web` и `neurcreo-worker` запускаются через systemd от пользователя `neurcreo-studio`.
+
+- Текущий релиз доступен через `/opt/neurcreo-studio/current`. Версии лежат в `/opt/neurcreo-studio/releases/`.
+- Окружение хранится в `/etc/neurcreo-studio/production.env`, приватные файлы — в `/var/lib/neurcreo-studio/assets/`, рабочая база — `neurcreo_studio`. Самостоятельная регистрация закрыта. Администратор приглашает коллег из студии.
+- Для выпуска сертификата корневая A-запись должна указывать на VPS, а HTTP-путь `/.well-known/acme-challenge/` должен быть доступен извне. Таймер `neurcreo-tls.timer` проверяет DNS и срок сертификата каждые 15 минут. После выпуска включаются HTTPS и перенаправление с HTTP. Проверку можно запустить сразу после обновления DNS.
+- Начальная резервная копия базы и файлов хранится на этом VPS в `/var/backups/neurcreo-studio/`. Восстановление начального снимка проверено в отдельной временной базе.
+
+```sh
+systemctl status neurcreo-web neurcreo-worker neurcreo-tls.timer
+systemctl start neurcreo-tls.service
+journalctl -u neurcreo-tls.service -n 15 --no-pager
+curl -fsSI https://neurcreo.online/
+```
+
 ## Перед предоставлением доступа команде
 
 Поместите web за HTTPS reverse proxy, выставьте `COOKIE_SECURE=true`, закройте самостоятельную регистрацию после создания пространства, приглашайте сотрудников по email-токену. Ключи можно внести в настройках организации. Для Google Play смонтируйте service-account JSON только для чтения, задайте `GOOGLE_APPLICATION_CREDENTIALS` и `PLAY_ORGANIZATION_ID`. Для рабочего контура используйте минимальные разрешения приложения в Play Console. Штатный режим — preview. Экспорт доступен независимо от Play. Отправка текстовых изменений возможна только при `PLAY_ALLOW_PUBLISH=true` и явном подтверждении уполномоченного пользователя.

@@ -264,6 +264,7 @@ test("Смена пространства, поиск, компактное ме
     await db.end();
   }
   await page.goto("/");
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Обзор производства" }),
   ).toBeVisible();

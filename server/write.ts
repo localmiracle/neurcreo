@@ -101,6 +101,15 @@ export async function upload(t: Tx, a: Actor, form: FormData) {
   return m;
 }
 export async function write(t: Tx, a: Actor, path: string, body: unknown) {
+  if (path === "tour-claim") {
+    const { userId, visitId } = z
+      .object({ userId: id, visitId: id })
+      .parse(body);
+    check(userId === a.id, 409, "Активная учётная запись изменилась");
+    const rows = await t`update users set first_tour_visit=${visitId}
+      where id=${a.id} and (first_tour_visit is null or first_tour_visit=${visitId}) returning id`;
+    return { show: rows.length === 1 };
+  }
   if (path === "reference-analysis") {
     const x = z
       .object({ id, provider: z.enum(["openai", "gemini", "compatible"]) })

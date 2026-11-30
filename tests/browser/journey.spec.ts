@@ -50,6 +50,7 @@ test("Две локали сохраняют свои версии текста,
   }
 
   await page.goto("/#application/" + app.id + "/localizations");
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
   await page
     .locator(".flow")
     .filter({ hasText: "en-US" })
@@ -239,6 +240,9 @@ test("Наблюдатель читает комплект, оператор г�
       expect(signIn.status(), await signIn.text()).toBe(200);
       const member = await context.newPage();
       await member.goto("/#application/" + app.id + "/aso/ru-RU");
+      await member
+        .getByRole("button", { name: "Закрыть тур", exact: true })
+        .click();
       const title = member.getByRole("textbox", { name: /^Название/ });
       await expect(title).toHaveValue("Каталог");
       await expect(

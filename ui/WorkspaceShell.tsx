@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import WorkspaceTour from "./WorkspaceTour";
 import { tourChapters, type TourRenderer } from "./tourLessons";
-import { type Me, label } from "@/lib/client";
+import { api, ApiError, type Me, label } from "@/lib/client";
 import { tr } from "@/lib/i18n";
 import { Brand } from "./common";
 
@@ -103,11 +103,12 @@ export default function WorkspaceShell({
   const workspace = me.orgs.find((o) => o.id === me.user.org_id);
   const tourKey = "studio-tour-v1/" + me.user.id + "/" + me.user.org_id;
   const [tour, setTour] = useState<{ scope: string; index: number } | null>(
-    () =>
-      new URLSearchParams(window.location.search).get("tour") === "1"
-        ? { scope: tourKey, index: 0 }
-        : null,
+    null,
   );
+  // The shell is keyed by account. Reuse this ID for retries and Strict Mode.
+  const [firstVisit] = useState(me.tourVisit);
+  const claimHandled = useRef(false);
+  const openedManually = useRef(false);
   const launch = useRef<HTMLButtonElement>(null);
   const originalScroll = useRef(0);
   const touring = tour?.scope === tourKey;
@@ -115,15 +116,45 @@ export default function WorkspaceShell({
   const [tourModule, setTourModule] = useState("brands");
   const active = touring ? tourModule : currentModule;
   useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("tour") !== "1") return;
-    url.searchParams.delete("tour");
-    window.history.replaceState(window.history.state, "", url);
-    try {
-      localStorage.removeItem(tourKey);
-    } catch {}
-  }, [tourKey]);
+    if (!firstVisit || claimHandled.current) return;
+    let active = true;
+    let retry: number | undefined;
+    async function claim(again: boolean) {
+      try {
+        const { show } = await api<{ show: boolean }>("tour-claim", {
+          userId: me.user.id,
+          visitId: firstVisit,
+        });
+        if (!active) return;
+        claimHandled.current = true;
+        if (show && !openedManually.current) {
+          originalScroll.current = window.scrollY;
+          setTour({ scope: tourKey, index: 0 });
+        }
+      } catch (error) {
+        if (
+          active &&
+          again &&
+          (!(error instanceof ApiError) || error.status >= 500)
+        )
+          retry = window.setTimeout(() => void claim(false), 1000);
+      }
+    }
+    function whenVisible() {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", whenVisible);
+      void claim(true);
+    }
+    document.addEventListener("visibilitychange", whenVisible);
+    whenVisible();
+    return () => {
+      active = false;
+      window.clearTimeout(retry);
+      document.removeEventListener("visibilitychange", whenVisible);
+    };
+  }, [firstVisit, me.user.id, tourKey]);
   function startTour() {
+    openedManually.current = true;
     originalScroll.current = window.scrollY;
     let index = 0;
     try {

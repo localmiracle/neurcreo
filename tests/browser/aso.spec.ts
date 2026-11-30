@@ -146,6 +146,9 @@ test("Портфель ASO, источники и отчёт выбранной 
       },
     })} where id=${reportId}`;
     await page.goto("/#applications");
+    await page
+      .getByRole("button", { name: "Закрыть тур", exact: true })
+      .click();
     await expect(
       page.getByText("Приложения", { exact: true }).first(),
     ).toBeVisible();

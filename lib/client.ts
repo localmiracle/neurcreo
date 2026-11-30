@@ -159,6 +159,7 @@ export interface Provider {
   outputPrice: number | null;
 }
 export interface Me {
+  tourVisit: string | null;
   user: {
     id: string;
     name: string;

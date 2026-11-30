@@ -17,6 +17,7 @@ test("Тестовый сотрудник создаёт комплект и э�
     .getByLabel("Пароль", { exact: true })
     .fill("TEST-only-password-123");
   await page.getByRole("button", { name: "Создать аккаунт" }).click();
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Обзор производства" }),
   ).toBeVisible();
@@ -120,6 +121,7 @@ test("Изображение, редактор, доступ к файлу и р
     locales: ["ru-RU"],
   });
   await page.reload();
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
   const sharp = (await import("sharp")).default;
   const png = await sharp({
     create: { width: 512, height: 512, channels: 4, background: "#507545" },

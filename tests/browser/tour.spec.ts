@@ -83,6 +83,7 @@ test("Семь шагов на реальном приложении, пропу
   });
   const origin = "/#application/" + app.id + "/aso/en-US";
   await page.goto(origin);
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
   const title = page.getByRole("textbox", { name: /^Название/ });
   await title.fill("My unsaved listing");
   const writes: string[] = [];
@@ -259,9 +260,6 @@ test("Мобильный тур наблюдателя в пустом прос�
       localStorage.setItem("studio-theme", "dark");
     });
     await guest.goto("/");
-    await guest
-      .getByRole("button", { name: "Studio tour", exact: true })
-      .click();
     await inspectStep(guest, "catalog-search", "Brand profile");
     const dialog = guest.getByRole("dialog");
     const control = (key: string) =>
@@ -310,7 +308,7 @@ test("Мобильный тур наблюдателя в пустом прос�
   }
 });
 
-test("Ссылка запускает тур после входа, ошибка каталога не блокирует маршрут", async ({
+test("Первый вход запускает тур, ошибка каталога не блокирует маршрут", async ({
   page,
 }) => {
   const key = await owner(page);
@@ -318,7 +316,7 @@ test("Ссылка запускает тур после входа, ошибка
   await page.route("**/api/applications?size=1", (r) =>
     r.fulfill({ status: 503, json: { error: { message: "TEST недоступно" } } }),
   );
-  await page.goto("/?tour=1&source=help#knowledge");
+  await page.goto("/?source=help#knowledge");
   await page
     .getByLabel("Электронная почта")
     .fill("tour-" + key + "@example.invalid");
@@ -343,7 +341,10 @@ test("Ссылка запускает тур после входа, ошибка
   await page.reload();
   await expect(dialog).toHaveCount(0);
   await page.goto("/?tour=1#knowledge");
-  await inspectStep(page, "catalog-search", "Профиль бренда");
+  await expect(
+    page.getByRole("button", { name: "Тур по студии", exact: true }),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("Ошибка перехода, повторная загрузка и редактор с одной локалью", async ({
@@ -367,7 +368,7 @@ test("Ошибка перехода, повторная загрузка и ре
       }),
     { times: 1 },
   );
-  await page.goto("/?tour=1#application/" + app.id);
+  await page.goto("/#application/" + app.id);
   const dialog = page.getByRole("dialog");
   await inspectStep(page, "brand-profile", "Профиль бренда");
   await dialog.locator("[data-tour-anchor=brand-profile]").click();
@@ -393,4 +394,107 @@ test("Ошибка перехода, повторная загрузка и ре
   await expect(
     dialog.getByRole("button", { name: "Далее", exact: true }),
   ).toBeFocused();
+});
+
+test("Два одновременных входа получают один автоматический тур на аккаунт", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const key = await owner(page);
+  const secondBrowser = await browser.newContext({ baseURL });
+  const other = await secondBrowser.newPage();
+  const tabs = [page, other];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await command(other, "login", {
+      email: "tour-" + key + "@example.invalid",
+      password: "TEST-only-password-123",
+    });
+    const me = await (await page.request.get("/api/me")).json();
+    expect(me.tourVisit).toEqual(expect.any(String));
+    const stale = await page.request.post("/api/tour-claim", {
+      data: { userId: randomUUID(), visitId: randomUUID() },
+      headers: { "X-Studio-Request": "1" },
+    });
+    expect(stale.status()).toBe(409);
+    let attempts = 0;
+    for (const tab of tabs) {
+      await tab.route("**/api/tour-claim", async (route) => {
+        attempts++;
+        await gate;
+        await route.continue();
+      });
+    }
+    const replies = tabs.map((tab) =>
+      tab.waitForResponse((res) => res.url().endsWith("/api/tour-claim")),
+    );
+    await Promise.all(tabs.map((tab) => tab.goto("/")));
+    await expect.poll(() => attempts).toBe(2);
+    release();
+    const answers = await Promise.all(
+      (await Promise.all(replies)).map((r) => r.json()),
+    );
+    expect(answers.filter((a) => a.show)).toHaveLength(1);
+    const winner = tabs[answers.findIndex((a) => a.show)];
+    const loser = tabs.find((tab) => tab !== winner)!;
+    await expect(
+      winner.getByRole("dialog", { name: "Тур по студии" }),
+    ).toBeVisible();
+    await expect(
+      loser.getByRole("button", { name: "Тур по студии", exact: true }),
+    ).toBeVisible();
+    await expect(loser.getByRole("dialog")).toHaveCount(0);
+    // Reload while the tour is still open, with no browser progress to rely on.
+    await winner.evaluate(() => localStorage.clear());
+    await winner.reload();
+    await expect(
+      winner.getByRole("button", { name: "Тур по студии", exact: true }),
+    ).toBeVisible();
+    await expect(winner.getByRole("dialog")).toHaveCount(0);
+    expect(
+      (await (await winner.request.get("/api/me")).json()).tourVisit,
+    ).toBeNull();
+    expect(attempts).toBe(2);
+    // A different account on the same device still gets its own first visit.
+    await command(winner, "logout", {});
+    await owner(winner);
+    await winner.reload();
+    await expect(
+      winner.getByRole("dialog", { name: "Тур по студии" }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await secondBrowser.close();
+  }
+});
+
+test("Повтор запроса после потерянного ответа открывает тур один раз", async ({
+  page,
+}) => {
+  await owner(page);
+  let originalVisit = "";
+  await page.route("**/api/tour-claim", async (route) => {
+    const response = await route.fetch();
+    expect(await response.json()).toEqual({ show: true });
+    const visit = route.request().postDataJSON().visitId;
+    if (!originalVisit) {
+      originalVisit = visit;
+      await route.abort("failed");
+    } else {
+      expect(visit).toBe(originalVisit);
+      await route.fulfill({ response });
+    }
+  });
+  await page.goto("/");
+  await inspectStep(page, "catalog-search", "Профиль бренда");
+  await page.getByRole("button", { name: "Закрыть тур" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Тур по студии", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

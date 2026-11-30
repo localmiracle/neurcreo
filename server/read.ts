@@ -38,7 +38,14 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
   if (path === "me") {
     const orgs =
       await t`select o.id,o.name,m.role from members m join organizations o on o.id=m.org_id where m.id=${a.id} order by o.name`;
-    return { user: a, orgs, capabilities: await capabilities(t, a) };
+    const [account] =
+      await t`select case when first_tour_visit is null then gen_random_uuid() end as visit from users where id=${a.id}`;
+    return {
+      user: a,
+      orgs,
+      tourVisit: account.visit,
+      capabilities: await capabilities(t, a),
+    };
   }
   if (path === "dashboard")
     return dashboard(

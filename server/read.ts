@@ -52,10 +52,61 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
   if (path === "brands")
     rows =
       await t`select b.*,(select count(*)::int from visible_applications where brand_id=b.id) apps from visible_brands b where org_id=${org} and name ilike ${search} order by name limit ${size + 1} offset ${offset}`;
-  else if (path === "applications")
-    rows =
-      await t`select ap.*,b.name brand,mq.quality latest_quality,mq.status latest_status,(select id from visible_materials where app_id=ap.id and kind='icon' order by (status='approved') desc,created_at desc limit 1) cover_id,(select count(*)::int from visible_materials where app_id=ap.id and kind not in ('metadata','reference')) assets,(select count(distinct locale)::int from visible_materials where app_id=ap.id and kind='metadata') translations from visible_applications ap join visible_brands b on b.id=ap.brand_id left join lateral (select quality,status from visible_materials where app_id=ap.id and kind='metadata' order by created_at desc limit 1) mq on true where ap.org_id=${org} and (ap.name ilike ${search} or ap.package ilike ${search} or b.name ilike ${search}) and (${!brandId} or b.id=${brandId}) and (${!status} or ap.status=${status}) and ap.category ilike ${"%" + (params.get("category") || "") + "%"} and ap.owner_name ilike ${"%" + (params.get("owner") || "") + "%"} and ap.markets ilike ${"%" + (params.get("market") || "") + "%"} and (${!params.get("locale")} or ${params.get("locale")}=any(ap.locales)) and (${params.get("errors") !== "1"} or jsonb_array_length(mq.quality->'issues')>0) order by ap.updated_at desc limit ${size + 1} offset ${offset}`;
-  else if (path === "materials")
+  else if (path === "applications" || path === "aso-applications") {
+    const locale = params.get("locale") || "";
+    const view = path === "aso-applications";
+    const filter = view ? params.get("analysis") : null;
+    rows = await t`select ap.*, b.name brand, mq.status latest_status,
+        mq.id latest_id, mq.locale latest_locale, mq.version latest_version,
+        ${view ? t`mq.quality - 'nlp' - 'intent' - 'components' - 'matches' - 'keywords'` : t`mq.quality`} latest_quality,
+        ${
+          view
+            ? t`jsonb_build_object(
+          'category', (select c from jsonb_array_elements(mq.quality #> '{nlp,classifyText,data,categories}') c order by (c->>'confidence')::numeric desc limit 1),
+          'mismatch', mq.quality #> '{intent,mismatch}',
+          'nlpStatus', mq.quality #>> '{nlp,classifyText,status}',
+          'entities', (select jsonb_agg(e->>'name') from (select e from jsonb_array_elements(mq.quality #> '{nlp,analyzeEntities,data,entities}') e order by (e->>'salience')::numeric desc nulls last limit 2) top_entities),
+          'entityHits', case when mq.quality #>> '{nlp,analyzeEntities,status}'='ok' then
+            (select count(*) from jsonb_array_elements(mq.quality->'keywords') k where exists(
+              select 1 from jsonb_array_elements(mq.quality #> '{nlp,analyzeEntities,data,entities}') e
+              where lower(normalize(trim(e->>'name'), NFKC)) = lower(normalize(trim(k->>'keyword'), NFKC)))) end,
+          'terms', jsonb_array_length(mq.quality->'keywords'),
+          'covered', (select count(*) from jsonb_array_elements(mq.quality->'keywords') k where (k->>'hits')::int > 0),
+          'peak', (select k from jsonb_array_elements(mq.quality->'keywords') k order by (k->>'density')::numeric desc limit 1),
+          'match', mq.quality #> '{matches,0}'
+        )`
+            : t`null`
+        } aso,
+        ${
+          view
+            ? t`(select k.status from tasks k join visible_jobs j on j.id=k.job_id left join tasks d on d.id=k.depends_on
+          where k.app_id=ap.id and j.org_id=ap.org_id and k.kind='nlp' and coalesce(d.result_id::text,k.input->>'materialId')=mq.id::text
+          order by k.created_at desc,k.id desc limit 1)`
+            : t`null`
+        } latest_nlp_task,
+        ${
+          view
+            ? t`(select jsonb_build_object('status',k.status,'locale',k.input->>'locale') from tasks k join visible_jobs j on j.id=k.job_id
+          where j.org_id=ap.org_id and k.app_id=ap.id and k.kind='metadata' and k.status in ('queued','running')
+            and (${!locale} or k.input->>'locale'=${locale}) order by k.created_at desc,k.id desc limit 1)`
+            : t`null`
+        } generation,
+        (select id from visible_materials where app_id=ap.id and kind='icon' order by (status='approved') desc,created_at desc limit 1) cover_id,
+        (select count(*)::int from visible_materials where app_id=ap.id and kind not in ('metadata','reference')) assets,
+        (select count(distinct locale)::int from visible_materials where app_id=ap.id and kind='metadata' and locale=any(ap.locales)) translations
+      from visible_applications ap join visible_brands b on b.id=ap.brand_id
+      left join lateral (select id, quality,status,locale,version from visible_materials
+        where app_id=ap.id and org_id=ap.org_id and kind='metadata' and (${!view || !locale} or locale=${locale})
+        order by created_at desc,id desc limit 1) mq on true
+      where ap.org_id=${org} and (ap.name ilike ${search} or ap.package ilike ${search} or b.name ilike ${search})
+        and (${!brandId} or b.id=${brandId}) and (${!status} or ap.status=${status})
+        and ap.category ilike ${"%" + (params.get("category") || "") + "%"} and ap.owner_name ilike ${"%" + (params.get("owner") || "") + "%"}
+        and ap.markets ilike ${"%" + (params.get("market") || "") + "%"} and (${!locale} or ${locale}=any(ap.locales))
+        and (${params.get("errors") !== "1" && filter !== "issues"} or jsonb_array_length(mq.quality->'issues')>0 or (${filter === "issues"} and mq.quality #>> '{intent,mismatch}'='true'))
+        and (${filter !== "missing"} or mq.id is null)
+        and (${filter !== "without-nlp"} or (mq.id is not null and not mq.quality ? 'nlp'))
+      order by ap.updated_at desc, ap.id limit ${size + 1} offset ${offset}`;
+  } else if (path === "materials")
     rows =
       await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc limit ${size + 1} offset ${offset}`;
   else if (path === "jobs")
@@ -103,7 +154,16 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
       : [];
     const semantic =
       await t`select other.id,other.name,src.model,studio_cosine(src.values,candidate.values) similarity from embeddings src join embeddings candidate on candidate.model=src.model and candidate.material_id<>src.material_id join visible_materials other on other.id=candidate.material_id where src.material_id=${m.id} and other.org_id=${org} and (other.kind='metadata')=(${m.kind}='metadata') and other.locale=${m.locale} and cardinality(src.values)=cardinality(candidate.values) order by similarity desc nulls last limit 8`;
-    return { ...m, reviews, versions, usage, similar, semantic };
+    const app = m.app_id ? await application(t, a, m.app_id) : null;
+    return {
+      ...m,
+      app: app?.name,
+      reviews,
+      versions,
+      usage,
+      similar,
+      semantic,
+    };
   } else if (path === "keywords") {
     const b = await brand(t, a, id.parse(brandId));
     rows =

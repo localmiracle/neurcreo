@@ -68,3 +68,29 @@ test("Геометрия баннера и нормализация локали
   });
   assert.deepEqual(app.locales, ["en-US"]);
 });
+
+test("Фразы считаются отдельно по полям, повторы ключей не завышают покрытие", () => {
+  const q = evaluate(
+    {
+      title: "Карты",
+      short: "Мой маршрут",
+      full: "Маршрут по городу. Маршрут по парку.",
+      clarifications: [],
+    },
+    "маршрут, МАРШРУТ, маршрут по, Карты, !!!",
+    "",
+    [],
+    weights,
+    1,
+  );
+  assert.equal(q.fullWords, 6);
+  assert.deepEqual(
+    q.keywords.map((k) => [k.titleHits, k.shortHits, k.hits, k.density]),
+    [
+      [0, 1, 2, 33.33],
+      [0, 0, 2, 66.67],
+      [1, 0, 0, 0],
+    ],
+  );
+  assert.equal(similarity("…", "!").exact, false);
+});

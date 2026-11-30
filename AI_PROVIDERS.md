@@ -18,3 +18,9 @@
 
 Описание собственного корпуса данных, prompt injection и изоляции приведено в [SECURITY.md](SECURITY.md). Спецификации поставщиков: [OpenAI Images](https://platform.openai.com/docs/guides/image-generation), [Gemini Image](https://ai.google.dev/gemini-api/docs/image-generation), [Gemini embeddings](https://ai.google.dev/gemini-api/docs/embeddings), [Google Natural Language](https://cloud.google.com/natural-language/docs).
 
+
+## Метаданные и методика PLAY.ASO
+
+Новые задания metadata сохраняют promptVersion 2 и listingGuidance.edition внутри снимка промпта. Для каждого выбранного встроенного правила сохраняются идентификатор, происхождение, классификация и текст. Документы организации включают категорию и источник. Наблюдения и гипотезы исключаются из автоматически выбранных инструкций. Внешние документы подчинены системному правилу, подтверждённой функциональности и лимитам листинга. Исторические задания сохраняют прежние входные данные. Формат ответа, адаптеры, учёт расходов и поведение без ключа сохранены.
+
+Google NLP использует REST API v1 и классификатор V2. Короткие непустые описания отправляются выбранной модели, включая языки без пробелов. Ограничение в 20 токенов документировано для классификатора V1. Ранее сохранённый локальный статус too_short допускает новый явный запрос при повторной проверке. [Classifying Content](https://docs.cloud.google.com/natural-language/docs/classifying-text)

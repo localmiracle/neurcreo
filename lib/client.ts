@@ -32,6 +32,22 @@ export interface Entity {
   creative_notes: string;
   semantic_notes: string;
   cover_id: string | null;
+  aso?: {
+    category?: { name: string; confidence: number } | null;
+    entities?: string[] | null;
+    nlpStatus?: string;
+    mismatch?: boolean;
+    terms?: number;
+    covered: number;
+    entityHits?: number | null;
+    peak?: Quality["keywords"][number];
+    match?: Quality["matches"][number];
+  };
+  generation?: { status: string; locale: string } | null;
+  latest_id?: string;
+  latest_locale?: string;
+  latest_version?: number;
+  latest_nlp_task?: string;
   latest_quality: Quality | null;
   latest_status: string | null;
   title: string;
@@ -82,7 +98,24 @@ export interface Quality {
     points: number | null;
     reason: string;
   }[];
-  keywords: { keyword: string; hits: number; density: number }[];
+  checkedAt?: string;
+  brandTerm?: {
+    keyword: string;
+    hits: number;
+    density: number;
+    titleHits: number;
+    shortHits: number;
+  };
+  fullWords?: number;
+  corpus?: number;
+  scopeLimited?: boolean;
+  keywords: {
+    keyword: string;
+    hits: number;
+    density: number;
+    titleHits?: number;
+    shortHits?: number;
+  }[];
   matches: {
     id: string;
     name: string;

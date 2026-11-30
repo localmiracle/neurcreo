@@ -8,7 +8,7 @@ import JSZip from "jszip";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-const url = process.env.DATABASE_URL;
+const url = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL required");
 const admin = postgres(url, { max: 1, onnotice: () => {} }),
   schema = "test_" + randomUUID().replaceAll("-", "");
@@ -230,6 +230,15 @@ test("Явная NLP-проверка с кэшем", async () => {
   }
   const [m] = await db`select quality from materials where id=${listingId}`;
   assert.equal(m.quality.nlp.classifyText.status, "ok");
+  const { analyzeLanguage } = await import("../server/providers");
+  const before = calls;
+  const short = await analyzeLanguage(
+    "都市の散歩地図",
+    "ja-JP",
+    "TEST FIXTURE",
+  );
+  assert.equal(short.classifier, "V2");
+  assert.equal(calls - before, 3);
 });
 test("Независимые версии, права согласования и содержимое архива", async () => {
   for (const id of [listingId, icon]) {
@@ -579,4 +588,86 @@ test("Gemini, совместимый API и структурированные �
     if (oldBase === undefined) delete process.env.COMPATIBLE_BASE_URL;
     else process.env.COMPATIBLE_BASE_URL = oldBase;
   }
+});
+
+test("Справочник в снимке промпта, локаль отчёта и изоляция совпадений", async () => {
+  const { scoped } = await import("../server/db");
+  const { asoEdition } = await import("../lib/aso-guidance");
+  const unseen = await go("brands", { name: "TEST restricted", profile: {} });
+  const peer = await go("applications", {
+    brand_id: unseen.id,
+    name: "TEST скрытый сосед",
+    package: "test.restricted.peer",
+    facts: "Поиск книг",
+    locales: ["en-US"],
+  });
+  const uniqueText = {
+    ...text,
+    full: "Autumn birdwatching atlas with annotated footpaths.",
+  };
+  const foreign = await go("metadata", {
+    app_id: peer.id,
+    locale: "en-US",
+    fields: uniqueText,
+  });
+  const current = await go("metadata", {
+    app_id: appId,
+    locale: "en-US",
+    fields: uniqueText,
+  });
+  for (const category of ["Гипотеза", "Наблюдение", "Внутренний стандарт"]) {
+    await go("knowledge", {
+      category,
+      title: category,
+      enabled: true,
+      body: "FIXTURE " + category,
+      source: "TEST",
+    });
+  }
+  const job = await go("jobs", params(["metadata"], { locales: ["en-US"] }));
+  const [task] = await db`select input from tasks where job_id=${job.id}`;
+  const prompt = JSON.parse(task.input.prompt);
+  assert.equal(task.input.promptVersion, 2);
+  assert.equal(prompt.listingGuidance.edition, asoEdition);
+  assert.ok(
+    prompt.listingGuidance.rules.some(
+      (r: { id: string }) => r.id === "opening",
+    ),
+  );
+  assert.ok(
+    prompt.listingGuidance.rules.every((r: { level: string }) =>
+      ["editorial", "official"].includes(r.level),
+    ),
+  );
+  assert.deepEqual(
+    prompt.knowledge.map((r: { category: string }) => r.category),
+    ["Внутренний стандарт"],
+  );
+  const limited = { ...actor, role: "viewer", brand_scope: [brandId] };
+  const lookup = async (user: typeof actor, route: string) => {
+    const url = new URL("http://fixture/" + route);
+    return scoped(user, (t) => read(t, user, url.pathname.slice(1), url));
+  };
+  const detail = await lookup(actor, "detail?id=" + current.id);
+  assert.ok("quality" in detail);
+  assert.ok(
+    detail.quality.matches.some((m: { id: string }) => m.id === foreign.id),
+  );
+  const scopedDetail = await lookup(limited, "detail?id=" + current.id);
+  assert.ok("quality" in scopedDetail);
+  assert.ok(!JSON.stringify(scopedDetail.quality.matches).includes(foreign.id));
+  assert.equal(scopedDetail.quality.scopeLimited, true);
+  const portfolio = await lookup(
+    limited,
+    "aso-applications?locale=en-US&q=TEST",
+  );
+  assert.ok("items" in portfolio);
+  assert.ok(!JSON.stringify(portfolio).includes("TEST скрытый сосед"));
+  assert.equal(
+    portfolio.items.find((r: { id: string }) => r.id === appId).latest_id,
+    current.id,
+  );
+  const empty = await lookup(other, "aso-applications");
+  assert.ok("items" in empty);
+  assert.equal(empty.items.length, 0);
 });

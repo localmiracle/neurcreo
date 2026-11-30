@@ -1,3 +1,4 @@
+import { listingGuidance } from "../lib/aso-guidance";
 import { embed } from "./embeddings";
 import { reserve } from "./budget";
 import { randomUUID } from "node:crypto";
@@ -48,7 +49,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
     const app = await application(t, a, appId),
       b = await brand(t, a, app.brand_id);
     const docs =
-      await t`select id,version,title,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category<>'Гипотеза' order by brand_id nulls last,title limit 5`;
+      await t`select id,version,title,category,source,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category not in ('Гипотеза','Наблюдение') order by brand_id nulls last,title limit 5`;
     const auto =
       await t`select * from (select distinct on(series) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and kind='reference' order by series,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`;
     const selected = x.refs.length
@@ -215,6 +216,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status<>'disabled' order by priority desc limit 100`;
         const prompt = JSON.stringify({
           task: kind,
+          listingGuidance: text ? listingGuidance : undefined,
           keywords,
           locale: loc,
           app: app.name,
@@ -250,7 +252,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             "Превышен лимит заданий рабочего пространства",
           );
           const [created] =
-            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: source?.kind === "metadata" ? source.payload : exact?.payload, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: 1, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: source?.kind === "metadata" ? source.payload : exact?.payload, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 2 : 1, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -313,15 +315,19 @@ export async function processOne() {
       );
       const [cached] =
         await db`select data from nlp_reports where org_id=${a.org_id} and hash=${cacheKey}`;
-      if (!cached) {
+      const cachedReport =
+        cached?.data?.classifyText?.status === "too_short"
+          ? null
+          : cached?.data;
+      if (!cachedReport) {
         check(key, 409, "Подключите Google NLP");
         reservation = await reserve(a.org_id, task.id, input.reserveUSD);
       }
       payload =
-        cached?.data || (await analyzeLanguage(m.payload.full, m.locale, key));
+        cachedReport || (await analyzeLanguage(m.payload.full, m.locale, key));
       usage = {
-        cached: !!cached,
-        characters: cached ? 0 : Array.from(m.payload.full).length,
+        cached: !!cachedReport,
+        characters: cachedReport ? 0 : Array.from(m.payload.full).length,
       };
     } else if (kind !== "quality") {
       check(key, 409, "Ключ провайдера отсутствует");
@@ -355,7 +361,7 @@ export async function processOne() {
         const m = await material(t, a, input.materialId);
         result = m.id;
         if (kind === "nlp") {
-          await t`insert into nlp_reports values(${a.org_id},${cacheKey},${json(payload)},now()) on conflict do nothing`;
+          await t`insert into nlp_reports values(${a.org_id},${cacheKey},${json(payload)},now()) on conflict(org_id,hash) do update set data=excluded.data,created_at=excluded.created_at where nlp_reports.data #>> '{classifyText,status}'='too_short'`;
           await t`update materials set quality=quality||${json({ nlp: { ...payload, materialId: m.id, version: m.version, analyzedAt: new Date().toISOString() } })} where id=${m.id}`;
         } else {
           const q = await report(

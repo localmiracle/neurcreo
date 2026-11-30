@@ -41,6 +41,7 @@ export async function report(
     others,
     org.weights,
     org.rule_version,
+    b.name,
   );
   if (materialId) {
     const [v] =

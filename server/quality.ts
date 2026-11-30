@@ -39,7 +39,7 @@ export function similarity(a: string, b: string) {
     shared = [...x].filter((v) => y.has(v));
   return {
     exact:
-      !!a.trim() && hash(tokens(a).join(" ")) === hash(tokens(b).join(" ")),
+      x.size > 0 && hash(tokens(a).join(" ")) === hash(tokens(b).join(" ")),
     jaccard: shared.length / (new Set([...x, ...y]).size || 1),
     fragments: shared.slice(0, 5),
   };
@@ -56,6 +56,7 @@ export function evaluate(
   others: { id: string; name: string; full: string }[],
   weights: Record<string, number>,
   version: number,
+  brandName?: string,
 ) {
   const issues: string[] = [],
     words = tokens(list.full),
@@ -75,17 +76,28 @@ export function evaluate(
         );
       return { field, len, max };
     });
-  const keys = terms(keywords).map((keyword) => {
+  const titleWords = tokens(list.title),
+    shortWords = tokens(list.short);
+  const uniqueTerms = new Map<string, string>();
+  for (const keyword of terms(keywords)) {
+    const normalized = tokens(keyword).join(" ");
+    if (normalized && !uniqueTerms.has(normalized))
+      uniqueTerms.set(normalized, keyword);
+  }
+  const measure = (keyword: string) => {
     const hits = phrase(words, keyword);
     return {
       keyword,
       hits,
+      titleHits: phrase(titleWords, keyword),
+      shortHits: phrase(shortWords, keyword),
       density: words.length
         ? Math.round((10000 * hits * tokens(keyword).length) / words.length) /
           100
         : 0,
     };
-  });
+  };
+  const keys = [...uniqueTerms.values()].map(measure);
   const banned = terms(excluded).filter((k) =>
     phrase(tokens([list.title, list.short, list.full].join(" ")), k),
   );
@@ -148,6 +160,8 @@ export function evaluate(
     issues,
     fields,
     keywords: keys,
+    fullWords: words.length,
+    brandTerm: brandName ? measure(brandName) : undefined,
     matches,
     components,
     partial: components.some((c) => c.points === null),

@@ -53,9 +53,9 @@ export async function brand(t: Tx, a: Actor, id: string) {
   check(v, 404, "Бренд не найден");
   return v;
 }
-export async function application(t: Tx, a: Actor, id: string) {
+export async function application(t: Tx, a: Actor, id: string, lock = false) {
   const [v] =
-    await t`select * from visible_applications where org_id=${a.org_id} and id=${id}`;
+    await t`select * from visible_applications where org_id=${a.org_id} and id=${id} ${lock ? t`for update` : t``}`;
   check(v, 404, "Приложение не найдено");
   return v;
 }

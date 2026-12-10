@@ -55,6 +55,20 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
         ? Number(params.get("days"))
         : 7,
     );
+  if (path === "application-locales") {
+    const [row] = await t`select coalesce(array_agg(distinct language), '{}'::text[]) as locales
+      from visible_applications ap cross join lateral unnest(ap.locales) as language
+      where ap.org_id=${org} and (${!brandId} or ap.brand_id=${brandId})`;
+    return { locales: row.locales };
+  }
+  if (path === "material-locales") {
+    const [row] = await t`select coalesce(array_agg(distinct m.locale), '{}'::text[]) as locales
+      from visible_materials m
+      where m.org_id=${org} and m.locale<>''
+        and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId})
+        and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata'))`;
+    return { locales: row.locales };
+  }
   let rows;
   if (path === "brands")
     rows =
@@ -115,8 +129,9 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
       order by ap.updated_at desc, ap.id limit ${size + 1} offset ${offset}`;
   } else if (path === "materials") {
     const locale = params.get("locale") || "";
+    const set = params.has("set") ? id.parse(params.get("set")) : "";
     rows =
-      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!locale} or m.locale=${locale}) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc,m.version desc,m.id desc limit ${size + 1} offset ${offset}`;
+      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!locale} or m.locale=${locale}) and (${!set} or m.payload #>> '{carousel,id}'= ${set}) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc,m.version desc,m.id desc limit ${size + 1} offset ${offset}`;
   } else if (path === "jobs")
     rows =
       await t`select j.*,count(k.id)::int total,count(*) filter(where k.status='completed')::int done,count(*) filter(where k.status='failed')::int failed,count(*) filter(where k.status='cancelled')::int cancelled,count(*) filter(where k.status='running')::int running from visible_jobs j join tasks k on k.job_id=j.id where j.org_id=${org} group by j.id,j.org_id,j.author,j.name,j.request_key,j.created_at order by j.created_at desc limit ${size + 1} offset ${offset}`;

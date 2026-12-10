@@ -25,8 +25,30 @@ export async function exportPackage(
 ) {
   const app = await application(t, a, id),
     b = await brand(t, a, app.brand_id);
-  const rows =
+  const available =
     await t`select distinct on (case when kind in ('metadata','icon','banner') then kind||locale else series::text end) * from visible_materials where org_id=${a.org_id} and app_id=${id} and kind<>'reference' and (${format === "zip"} or kind='metadata') and (${draft} or status='approved') order by (case when kind in ('metadata','icon','banner') then kind||locale else series::text end),created_at desc,version desc,id desc`;
+  const sets = new Map<string, (typeof available)[number][]>();
+  for (const m of available) {
+    if (m.kind !== "mockup" || !m.payload.carousel) continue;
+    const set = m.payload.carousel.id;
+    const slides = sets.get(set) || [];
+    slides.push(m);
+    sets.set(set, slides);
+  }
+  const picked = new Map<string, (typeof available)[number][]>();
+  for (const slides of sets.values()) {
+    slides.sort((a, b) => a.payload.carousel.position - b.payload.carousel.position);
+    const first = slides[0], carousel = first.payload.carousel;
+    if (slides.length !== carousel.total ||
+      slides.some((m, i) => m.payload.carousel.position !== i + 1)) continue;
+    const group = first.locale + ":" + String(carousel.concept);
+    const last = picked.get(group);
+    if (!last || first.created_at > last[0].created_at) picked.set(group, slides);
+  }
+  const rows = [
+    ...available.filter((m) => m.kind !== "mockup" || !m.payload.carousel),
+    ...[...picked.values()].flat(),
+  ];
   check(rows.length, 422, "Нет материалов для выбранного режима экспорта");
   const zip = new JSZip(),
     exportId = randomUUID(),
@@ -46,6 +68,7 @@ export async function exportPackage(
       kind: m.kind,
       locale: m.locale,
       status: m.status,
+      ...(m.payload.carousel ? { carousel: m.payload.carousel } : {}),
     })),
   };
   const metadata = rows
@@ -90,6 +113,11 @@ export async function exportPackage(
             root + "metadata/" + m.locale + "/" + file + ".txt",
             m.payload[field],
           );
+      } else if (m.kind === "mockup" && m.payload.carousel) {
+        const set = m.payload.carousel;
+        const dir = set.concept ? "mockup-concepts" : "screenshots";
+        const index = String(set.position).padStart(2, "0");
+        zip.file(root + dir + "/" + slug(m.locale) + "/mockup-" + index + ".jpeg", await bytes(m.payload.key));
       } else {
         const ext = String(m.payload.mime).split("/")[1];
         const folder =
@@ -97,6 +125,7 @@ export async function exportPackage(
             icon: "icon",
             banner: "feature-graphic",
             screenshot: "screenshots",
+            mockup: "mockups",
           }[String(m.kind)] || slug(m.kind);
         const filename =
           m.kind === "icon" || m.kind === "banner"

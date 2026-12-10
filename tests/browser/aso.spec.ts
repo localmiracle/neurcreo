@@ -215,7 +215,7 @@ async function assessPortfolio(page: Page, specimen: string, reportId: string) {
       if ((await page.locator("html").getAttribute("data-theme")) !== theme)
         await page.getByRole("button", { name: "Сменить тему" }).click();
       await expect(
-        page.getByText("В очереди · ja-JP", { exact: true }),
+        page.getByText(/^В очереди · Японский/),
       ).toBeVisible();
       await shot("portfolio", width, height);
       await goto("quality");
@@ -301,14 +301,14 @@ async function assessPortfolio(page: Page, specimen: string, reportId: string) {
   await expect(reportButton()).toBeVisible();
   await page.getByText("Ещё фильтры", { exact: true }).click();
   await page
-    .getByRole("textbox", { name: "Локаль", exact: true })
-    .fill("en-US");
+    .getByRole("combobox", { name: "Локаль", exact: true })
+    .selectOption("en-US");
   await expect(
     page.getByText("Нет текста", { exact: true }).first(),
   ).toBeVisible();
   await page
-    .getByRole("textbox", { name: "Локаль", exact: true })
-    .fill("ru-RU");
+    .getByRole("combobox", { name: "Локаль", exact: true })
+    .selectOption("ru-RU");
   await page.getByText("Ещё фильтры", { exact: true }).click();
   await page
     .getByRole("checkbox", { name: "Выбрать " + name, exact: true })

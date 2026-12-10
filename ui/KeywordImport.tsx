@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
-import { api, type Context, type Entity } from "@/lib/client";
+import { api, query, useLoad, type Context, type Entity } from "@/lib/client";
+import { playLocales } from "@/lib/locales";
 import { Field, Modal } from "./common";
+import { LocaleOptions } from "./LocalePicker";
 export default function KeywordImport({
   ctx,
   item,
@@ -16,6 +18,7 @@ export default function KeywordImport({
     [content, setContent] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const languages = useLoad<{ locales: string[] }>(query("application-locales", { brand: item.id }));
   return (
     <Modal title="Импорт ключевых фраз" close={close}>
       <form
@@ -50,12 +53,10 @@ export default function KeywordImport({
               ))}
             </select>
           </Field>
-          <Field title="Локаль">
-            <input
-              required
-              value={loc}
-              onChange={(e) => setLoc(e.target.value)}
-            />
+          <Field title="Язык ключевых фраз">
+            <select name="locale" value={loc} required onChange={(e) => setLoc(e.target.value)}>
+              <LocaleOptions codes={[...playLocales, ...(languages.data?.locales || [])]} />
+            </select>
           </Field>
         </div>
         <Field title="Файл">

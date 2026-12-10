@@ -27,6 +27,7 @@ import {
 } from "./common";
 import { Trend } from "./Dashboard";
 import Generation from "./Generation";
+import { LocaleOptions } from "./LocalePicker";
 import { dataOf, SelectEntity } from "./Forms";
 export function Automation({ ctx }: { ctx: Context }) {
   const [tick, setTick] = useState(0),
@@ -231,11 +232,13 @@ export function Settings({ ctx }: { ctx: Context }) {
       }[]
     >(),
     [graphics, setGraphics] = useState<{
+      appId: string;
       locale: string;
       type: string;
       images: { id: string }[];
     }>(),
     [playApp, setPlayApp] = useState(""),
+    [playLocale, setPlayLocale] = useState(""),
     [confirmPackage, setConfirmPackage] = useState("");
   const [member, setMember] = useState<Entity>();
   const admin = ctx.me.user.role === "administrator",
@@ -246,6 +249,7 @@ export function Settings({ ctx }: { ctx: Context }) {
     );
   if (!st.data) return <Loading error={st.error} />;
   const data = st.data;
+  const listing = preview?.find((entry) => entry.locale === playLocale) ?? preview?.[0];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = dataOf(e.currentTarget);
@@ -430,6 +434,8 @@ export function Settings({ ctx }: { ctx: Context }) {
                   onSelect={(id) => {
                     setPlayApp(id);
                     setPreview(undefined);
+                    setPlayLocale("");
+                    setGraphics(undefined);
                     setConfirmPackage("");
                   }}
                 />
@@ -440,6 +446,9 @@ export function Settings({ ctx }: { ctx: Context }) {
               onClick={async () => {
                 try {
                   setBusy(true);
+                  setPlayLocale("");
+                  setGraphics(undefined);
+                  setConfirmPackage("");
                   setPreview(
                     (
                       await api<{ listings: typeof preview }>("play-preview", {
@@ -456,24 +465,39 @@ export function Settings({ ctx }: { ctx: Context }) {
             >
               Сравнить с опубликованным
             </button>
-            {preview?.map((l) => (
-              <details key={l.locale}>
-                <summary>{l.locale}</summary>
+            {listing && (
+              <Field title="Язык листинга">
+                <select
+                  name="locale"
+                  value={listing.locale}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setPlayLocale(event.target.value);
+                    setGraphics(undefined);
+                    setConfirmPackage("");
+                  }}
+                >
+                  <LocaleOptions codes={preview?.map((entry) => entry.locale)} />
+                </select>
+              </Field>
+            )}
+            {listing && (
+              <section key={listing.locale}>
                 <pre>
                   {JSON.stringify(
-                    { published: l.published, prepared: l.prepared },
+                    { published: listing.published, prepared: listing.prepared },
                     null,
                     2,
                   )}
                 </pre>
                 <button
-                  disabled={!l.published}
+                  disabled={!listing.published}
                   onClick={async () => {
                     try {
                       await api("metadata", {
                         app_id: playApp,
-                        locale: l.locale,
-                        fields: l.published,
+                        locale: listing.locale,
+                        fields: listing.published,
                       });
                       ctx.refresh();
                       ctx.notify("Черновик сохранён");
@@ -496,10 +520,11 @@ export function Settings({ ctx }: { ctx: Context }) {
                         try {
                           const r = await api<{ images: { id: string }[] }>(
                             "play-images",
-                            { app_id: playApp, locale: l.locale, type },
+                            { app_id: playApp, locale: listing.locale, type },
                           );
                           setGraphics({
-                            locale: l.locale,
+                            appId: playApp,
+                            locale: listing.locale,
                             type,
                             images: r.images,
                           });
@@ -512,7 +537,7 @@ export function Settings({ ctx }: { ctx: Context }) {
                     </button>
                   ))}
                 </div>
-                {graphics?.locale === l.locale && (
+                {graphics?.appId === playApp && graphics.locale === listing.locale && (
                   <div>
                     {graphics.images.length ? (
                       graphics.images.map((img) => (
@@ -522,7 +547,7 @@ export function Settings({ ctx }: { ctx: Context }) {
                             try {
                               await api("play-images", {
                                 app_id: playApp,
-                                locale: l.locale,
+                                locale: listing.locale,
                                 type: graphics.type,
                                 image_id: img.id,
                               });
@@ -541,7 +566,7 @@ export function Settings({ ctx }: { ctx: Context }) {
                     )}
                   </div>
                 )}
-                {l.changeId && (
+                {listing.changeId && (
                   <div className="form-body">
                     <Field title="Для отправки изменений в Google Play введите package name">
                       <input
@@ -555,7 +580,7 @@ export function Settings({ ctx }: { ctx: Context }) {
                         try {
                           setBusy(true);
                           await api("play-publish", {
-                            change_id: l.changeId,
+                            change_id: listing.changeId,
                             confirm_package: confirmPackage,
                           });
                           setPreview(undefined);
@@ -573,8 +598,8 @@ export function Settings({ ctx }: { ctx: Context }) {
                     </button>
                   </div>
                 )}
-              </details>
-            ))}
+              </section>
+            )}
             <button onClick={() => ctx.action("exports")}>
               <FileDown size={15} />
               Ручной экспорт

@@ -108,6 +108,11 @@ export async function imageFile(
       .flatten({ background: "#fff" })
       .toColourspace("srgb")
       .removeAlpha();
+  if (size && kind === "mockup")
+    image = image
+      .flatten({ background: "#14060d" })
+      .toColourspace("srgb")
+      .removeAlpha();
   const file = size ? await image.png({ compressionLevel: 9 }).toBuffer() : raw;
   const meta = await sharp(file).metadata();
   const thumb = await sharp(file)

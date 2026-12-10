@@ -2,6 +2,7 @@
 import CreativeWorkbench from "./CreativeWorkbench";
 import { roles } from "@/lib/roles";
 import { percent } from "@/lib/aso-display";
+import { localeName } from "@/lib/locales";
 import NlpReport from "./NlpReport";
 import { useState, type FormEvent, useRef } from "react";
 import {
@@ -29,6 +30,7 @@ import {
 import { Modal, Field, Empty, Loading, Badge, Panel, Head } from "./common";
 import { SelectEntity } from "./Forms";
 import Generation from "./Generation";
+import { LocaleOptions } from "./LocalePicker";
 const string = (v: unknown) => String(v ?? "");
 function MatchedListing({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
@@ -40,7 +42,7 @@ function MatchedListing({ id }: { id: string }) {
         (result.data ? (
           <>
             <small>
-              {result.data.app} · {result.data.locale} · v{result.data.version}
+              {result.data.app} · {localeName(result.data.locale)} · v{result.data.version}
             </small>
             <p className="preserve">{string(result.data.payload.full)}</p>
           </>
@@ -400,7 +402,7 @@ export function MaterialDetail({
               <Badge value={m.status} />
               <span className="muted">
                 {m.app && m.app + " · "}v{m.version} · {label(m.kind)} ·{" "}
-                {m.locale || date(m.created_at)}
+                {m.locale ? localeName(m.locale) : date(m.created_at)}
               </span>
             </div>
             {m.kind === "metadata" ? (
@@ -819,6 +821,7 @@ export function MetadataEditor({
         <Field title="Локализация">
           <select
             data-tour-anchor="listing-locale"
+            name="locale"
             disabled={!changeLocale || busy}
             value={loc}
             onChange={(e) => {
@@ -836,9 +839,7 @@ export function MetadataEditor({
                 changeLocale?.(e.target.value);
             }}
           >
-            {app.locales.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
+            <LocaleOptions codes={[...app.locales, loc]} />
           </select>
         </Field>
         {[
@@ -954,8 +955,9 @@ function LocaleEditor({
   ctx: Context;
 }) {
   const [selection, setSelection] = useState(app.locales[0]);
-  const loc =
-    preferred && app.locales.includes(preferred) ? preferred : selection;
+  const loc = preferred && app.locales.includes(preferred)
+    ? preferred
+    : app.locales.includes(selection) ? selection : app.locales[0];
   const latest = useLoad<Page>(
     "materials?app=" +
       app.id +
@@ -984,11 +986,13 @@ export function StudioView({
   type,
   app: fixed,
   preferredLocale,
+  preferredSeries,
   ctx,
 }: {
   type: string;
   app?: Entity;
   preferredLocale?: string;
+  preferredSeries?: string;
   ctx: Context;
 }) {
   const [id, setId] = useState(fixed?.id || ""),
@@ -1058,7 +1062,7 @@ export function StudioView({
           />
         </section>
       ) : type === "creative" ? (
-        <CreativeWorkbench key={app.id} app={app} ctx={ctx} />
+        <CreativeWorkbench key={app.id + (preferredSeries || "")} app={app} ctx={ctx} seriesId={preferredSeries} />
       ) : (
         <>
           {type === "aso" && (
@@ -1098,7 +1102,7 @@ export function StudioView({
                     )}
                     <b>{m.name}</b>
                     <small>
-                      {m.locale || label(m.kind)} · v{m.version}
+                      {m.locale ? localeName(m.locale) : label(m.kind)} · v{m.version}
                     </small>
                     <Badge value={m.status} />
                   </button>

@@ -53,6 +53,12 @@ const png = await sharp({
 })
   .png()
   .toBuffer();
+const mockupShot = await sharp({
+  create: { width: 124, height: 260, channels: 3, background: "#18476b" },
+}).png().toBuffer();
+const mockupTitles = ["Карта рядом", "Выбирай тропы", "Итоги маршрута"];
+let mockupCalls: string[] | null = null;
+let mockupFailures = 0;
 const text = {
   title: "Тестовая библиотека",
   short: "Поиск книг в каталоге",
@@ -90,6 +96,26 @@ before(async () => {
           ? { categories: [{ name: "/TEST", confidence: 0.8 }] }
           : { entities: [] },
       );
+    if (mockupCalls && (target.endsWith("/chat/completions") || target.endsWith("/images/generations"))) {
+      mockupCalls.push(target);
+      if (mockupFailures > 0 && target.endsWith("/images/generations")) {
+        mockupFailures--;
+        return Response.json({ error: "TEST fixture" }, { status: 503 });
+      }
+      const body = JSON.parse(String(init?.body));
+      if (target.endsWith("/chat/completions")) {
+        assert.match(body.messages[0].content, /screen order/);
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({ slides: mockupTitles.map((title) => ({ title })) }) } }],
+          usage: { prompt_tokens: 4, completion_tokens: 5 },
+        });
+      }
+      assert.equal(body.n, 1);
+      return Response.json({
+        data: [{ b64_json: mockupShot.toString("base64") }],
+        usage: { input_tokens: 4, output_tokens: 6 },
+      });
+    }
     if (target.endsWith("/images/edits")) {
       assert.ok(init?.body instanceof FormData);
       assert.ok((init.body as FormData).getAll("image[]").length > 0);
@@ -182,7 +208,12 @@ test("Отсутствие ключа, точный snapshot, очередь, в
     outputPrice: 2,
   });
   await go("integrations", { provider: "nlp", key: "TEST-NLP" });
-  const x = params(["icon", "banner"], { count: 2, refs: [refId] });
+  const x = params(["icon", "banner"], {
+    count: 2,
+    refs: [refId],
+    elements: { Объекты: "required" },
+    objectDetails: "Золотые монеты на переднем плане",
+  });
   const j = await go("jobs", x);
   assert.equal((await go("jobs", x)).id, j.id);
   for (let i = 0; i < 4; i++) assert.ok(await processOne());
@@ -191,6 +222,10 @@ test("Отсутствие ключа, точный snapshot, очередь, в
   assert.equal(rows.length, 4);
   for (const m of rows) {
     assert.equal(m.input.refs[0].id, refId);
+    assert.deepEqual(JSON.parse(m.input.prompt).objects, {
+      mode: "required",
+      details: "Золотые монеты на переднем плане",
+    });
     assert.equal(m.brand_version, 3);
     assert.ok(m.usage.estimatedUSD > 0);
     assert.equal(m.payload.width, m.kind === "icon" ? 512 : 1024);
@@ -695,4 +730,221 @@ test("История приложения включает собственну�
       !neighbor.items.some((e: { subject: string }) => e.subject === queued.id),
   );
   await assert.rejects(history(other, appId), /не найдено/);
+});
+
+
+test("Бесшовная серия из исходников, изоляция, JPEG в ZIP и сбой провайдера", async () => {
+  await go("integrations", {
+    provider: "openai", key: "TEST-ONLY", imageModel: "fixture-image", textModel: "fixture-text",
+    inputPrice: 1, outputPrice: 2,
+  });
+  const sources: string[] = [];
+  for (const [index, title] of mockupTitles.entries()) {
+    const form = new FormData();
+    form.set("file", new Blob([new Uint8Array(mockupShot)], { type: "image/png" }), "fixture.png");
+    form.set("brand_id", brandId);
+    form.set("app_id", appId);
+    form.set("name", title + " " + index);
+    form.set("kind", "screenshot");
+    sources.push((await db.begin((t) => upload(t, actor, form))).id);
+  }
+  await assert.rejects(go("jobs", params(["mockup"], { count: 3, screens: [icon, ...sources.slice(1)] })), /скриншоты/);
+  await assert.rejects(go("jobs", params(["mockup"], { count: 3, apps: [second], screens: sources })), /скриншоты/);
+  await assert.rejects(go("jobs", params(["mockup"], { count: 3, screens: sources.slice(1) })), /скриншоту/);
+  async function runFixtureJob(job: string) {
+    await db`update tasks set created_at='2000-01-01'::timestamptz where job_id=${job}`;
+    assert.ok(await processOne());
+  }
+  mockupCalls = [];
+  try {
+    const reversed = [...sources].reverse();
+    const j = await go("jobs", params(["mockup"], { count: 3, screens: reversed }));
+    await runFixtureJob(j.id);
+    assert.equal(mockupCalls.length, 2);
+    const [task] = await db`select id,status,usage from tasks where job_id=${j.id}`;
+    assert.equal(task.status, "completed");
+    assert.ok(task.usage.estimatedUSD > 0);
+    const query = new URL("http://test?kind=mockup&app=" + appId + "&set=" + task.id);
+    const own = await db.begin((t) => read(t, actor, "materials", query)) as { items: { payload: Record<string, unknown> }[] };
+    const external = await db.begin((t) => read(t, other, "materials", query)) as { items: unknown[] };
+    assert.deepEqual(external.items, []);
+    assert.equal(own.items.length, 3);
+    const { scoped } = await import("../server/db");
+    const materialLocales = (user: Parameters<typeof scoped>[0]) => scoped(user, (t) =>
+      read(t, user, "material-locales", new URL("http://test?kind=mockup&app=" + appId)),
+    );
+    assert.deepEqual(await materialLocales(actor), { locales: ["ru-RU"] });
+    assert.deepEqual(await materialLocales(other), { locales: [] });
+    assert.deepEqual(await materialLocales({ ...actor, brand_scope: [] }), { locales: [] });
+    for (const { payload } of own.items) {
+      const slide = payload.carousel as { position: number; concept: boolean };
+      assert.equal(slide.concept, false);
+      assert.deepEqual(payload.screens, [reversed[slide.position - 1]]);
+      assert.equal(payload.width, 1080);
+      assert.equal(payload.height, 1920);
+    }
+    mockupFailures = 1;
+    const demo = await go("jobs", params(["mockup"], { count: 3 }));
+    await runFixtureJob(demo.id);
+    const [concept] = await db`select id,status from tasks where job_id=${demo.id}`;
+    assert.equal(concept.status, "completed");
+    assert.equal(mockupCalls.length, 8);
+    const output = await db.begin((t) => exportPackage(t, actor, appId, true, "zip"));
+    const zip = await JSZip.loadAsync(await output.arrayBuffer());
+    const names = Object.keys(zip.files);
+    for (const root of ["screenshots", "mockup-concepts"]) {
+      const paths = names.filter((name) => name.includes("/" + root + "/ru-RU/mockup-"));
+      assert.deepEqual(paths.map((name) => name.split("/").at(-1)), ["mockup-01.jpeg", "mockup-02.jpeg", "mockup-03.jpeg"]);
+      const img = await sharp(await zip.file(paths[0])!.async("nodebuffer")).metadata();
+      assert.deepEqual([img.width, img.height, img.format], [1080, 1920, "jpeg"]);
+    }
+    const failure = await go("jobs", params(["mockup"], { count: 3, screens: sources }));
+    mockupFailures = 2;
+    await runFixtureJob(failure.id);
+    const [failed] = await db`select id,status,result_id,error from tasks where job_id=${failure.id}`;
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.result_id, null);
+    assert.match(failed.error, /503 · фон/);
+    const [{ cnt }] = await db`select count(*)::int as cnt from materials where payload #>> '{carousel,id}'=${failed.id}`;
+    assert.equal(cnt, 0);
+  } finally {
+    mockupCalls = null;
+  }
+});
+
+test("Пакетный список создаёт карточки, дополняет черновики и учитывает область бренда", async () => {
+  const request = async (input: string, a = actor, brand_id?: string) =>
+    db.begin((t) => write(t, a, "import-apps", { input, brand_id })) as unknown as Promise<{
+      count: number;
+      created: number;
+      missingFacts: number;
+      apps: { id: string; brand_id: string; package: string; locales: string[]; facts: string }[];
+    }>;
+  const fast = await request("TEST Партия А\nTEST Партия Б");
+  assert.equal(fast.created, 2);
+  assert.equal(fast.missingFacts, 2);
+  assert.notEqual(fast.apps[0].brand_id, fast.apps[1].brand_id);
+  const retry = await request("TEST Партия А\nTEST Партия Б");
+  assert.equal(retry.created, 0);
+  assert.deepEqual(retry.apps.map((app) => app.id), fast.apps.map((app) => app.id));
+  const table = "Название\tPackage ID\tФакты\tЛокали\n" +
+    "TEST Партия А\ttest.batch.updated\tОфлайн-карта\ten-US;ru-RU\n" +
+    "TEST Партия В\ttest.batch.new\tСписок сохранённых маршрутов\t";
+  const updated = await request(table);
+  assert.equal(updated.created, 1);
+  assert.equal(updated.missingFacts, 0);
+  assert.equal(updated.apps[0].id, fast.apps[0].id);
+  assert.equal(updated.apps[0].package, "test.batch.updated");
+  assert.equal(updated.apps[0].facts, "Офлайн-карта");
+  assert.deepEqual(updated.apps[0].locales, ["en-US", "ru-RU"]);
+  const elsewhere = await request("name,package\nTEST Партия А,test.batch.updated", other);
+  assert.notEqual(elsewhere.apps[0].id, updated.apps[0].id);
+  const { scoped } = await import("../server/db");
+  const limited = { ...actor, brand_scope: [brandId] };
+  await assert.rejects(
+    scoped(limited, (t) => write(t, limited, "import-apps", { input: "TEST Вне бренда" })),
+    /ограничен/,
+  );
+  await assert.rejects(
+    scoped(limited, (t) => write(t, limited, "import-apps", {
+      input: "TEST Партия Б", brand_id: fast.apps[1].brand_id,
+    })),
+    /не найден/,
+  );
+  await assert.rejects(request("name,package\nTEST Откат,test.batch.valid\nTEST Ошибка,wrongPackage"), /Строка 3/);
+  const rolledBack = await db`select id from applications where org_id=${actor.org_id} and package='test.batch.valid'`;
+  assert.equal(rolledBack.length, 0);
+  const large = Array.from({ length: 41 }, (_, i) => "TEST Большой список " + i).join("\n");
+  await assert.rejects(request(large, actor, brandId), /до 40 приложений/);
+  const saved = await db.begin((t) => write(t, actor, "import-apps", {
+    input: large, brand_id: brandId, forGeneration: false,
+  })) as { count: number };
+  assert.equal(saved.count, 41);
+});
+
+test("Быстрый запуск партии атомарен и повтор возвращает то же задание", async () => {
+  const { scoped } = await import("../server/db");
+  const data = {
+    input: "name,package,facts\n" +
+      "TEST Быстрая партия,test.batch.quick,Поиск книг в каталоге\n" +
+      "TEST Быстрая партия 2,test.batch.quicktwo,Поиск книг в каталоге",
+    generation: { requestKey: randomUUID(), provider: "openai", types: ["metadata"] },
+  };
+  const run = (body: unknown, user: Parameters<typeof scoped>[0] = actor) =>
+    scoped(user, (t) => write(t, user, "import-apps", body)) as unknown as Promise<{
+      job: { id: string; tasks: number };
+    }>;
+  await assert.rejects(run({
+    ...data, generation: { ...data.generation, provider: "compatible", types: ["banner"] },
+  }), /Подключите провайдера/);
+  const empty = await db`select id from applications where org_id=${actor.org_id} and package='test.batch.quick'`;
+  assert.equal(empty.length, 0);
+
+  const [first, retry] = await Promise.all([run(data), run(data)]);
+  assert.deepEqual(retry, first);
+  assert.equal(first.job.tasks, 2);
+  await assert.rejects(run(data, { ...actor, brand_scope: [brandId] }), /Не удалось повторить/);
+  await assert.rejects(run(data, {
+    ...other, role: "operator",
+  }), /Недостаточно прав/);
+  const external = await scoped(other, (t) =>
+    read(t, other, "tasks", new URL("http://test?job=" + first.job.id)),
+  ) as { items: unknown[] };
+  assert.deepEqual(external.items, []);
+
+  const selected = await run({
+    input: "name,package\nTEST Быстрая партия,test.batch.quick",
+    locales: ["en-US", "es-419"],
+    generation: { ...data.generation, requestKey: randomUUID() },
+  });
+  assert.equal(selected.job.tasks, 2);
+  const [app] = await db`select locales from applications where org_id=${actor.org_id} and package='test.batch.quick'`;
+  assert.deepEqual(app.locales, ["ru-RU", "en-US", "es-419"]);
+  const availableLocales = await scoped(other, (t) =>
+    read(t, other, "application-locales", new URL("http://test")),
+  ) as { locales: string[] };
+  assert.ok(!availableLocales.locales.includes("es-419"));
+
+  for (const [pack, status] of [["test.batch.quick", "completed"], ["test.batch.quicktwo", "failed"]]) {
+    const [task] = await db`update tasks set created_at='1999-01-01'::timestamptz
+      where job_id=${first.job.id} and app_id=(select id from applications where org_id=${actor.org_id} and package=${pack})
+      returning id`;
+    failNext = status === "failed";
+    assert.ok(await processOne());
+    const [result] = await db`select status from tasks where id=${task.id}`;
+    assert.equal(result.status, status);
+  }
+});
+
+test("Генерация добавляет новые языки приложения вместе с заданием в пределах прав", async () => {
+  const { scoped } = await import("../server/db");
+  const app = await go("applications", {
+    brand_id: brandId, name: "TEST Языки генерации", package: "test.jobs.locales",
+    facts: "Поиск книг в каталоге", locales: ["ru-RU"],
+  });
+  const base = params(["metadata"], { apps: [app.id], locales: ["pt-BR"] });
+  const spec = { ...base, addMissingLocales: true };
+  const caller = { ...actor, role: "aso", brand_scope: [brandId] };
+  const submit = (body: unknown, user: Parameters<typeof scoped>[0] = caller) =>
+    scoped(user, (t) => write(t, user, "jobs", body)) as unknown as Promise<{ id: string }>;
+  const languages = async () => (await db`select locales from applications where id=${app.id}`)[0].locales;
+  await assert.rejects(submit(base), /Добавьте локаль/);
+  await assert.rejects(submit(spec, { ...caller, org_id: other.org_id }), /Приложение не найдено/);
+  await assert.rejects(submit(spec, { ...caller, brand_scope: [] }), /Приложение не найдено/);
+  await assert.rejects(submit(spec, { ...caller, role: "designer" }), /Требуется роль ASO/);
+  await assert.rejects(submit({ ...spec, types: ["metadata", "banner"], provider: "compatible" }, actor), /Подключите провайдера/);
+  assert.deepEqual(await languages(), ["ru-RU"]);
+
+  const [first, secondJob] = await Promise.all([
+    submit(spec),
+    submit({ ...spec, locales: ["es-419"], requestKey: randomUUID() }),
+  ]);
+  assert.equal((await submit(spec)).id, first.id);
+  assert.deepEqual((await languages()).sort(), ["es-419", "pt-BR", "ru-RU"]);
+  const tasks = await db`select input->>'locale' as locale from tasks where job_id in (${first.id},${secondJob.id}) order by locale`;
+  assert.deepEqual(tasks.map((task) => task.locale), ["es-419", "pt-BR"]);
+  await db`update tasks set created_at='1998-01-01'::timestamptz where job_id=${first.id}`;
+  assert.ok(await processOne());
+  const [material] = await db`select locale from materials where app_id=${app.id} and kind='metadata'`;
+  assert.equal(material.locale, "pt-BR");
 });

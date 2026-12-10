@@ -171,7 +171,7 @@ test("Семь шагов на реальном приложении, пропу
       }
       await target(anchors[i]).selectOption("de-DE");
       await expect(dialog.locator("#tour-instruction")).toContainText(
-        "Сейчас выбрано «de-DE»",
+        /Сейчас выбрано «Немецкий.*de-DE»/,
       );
       await expect(next).toHaveCount(0);
       await target(anchors[i]).selectOption("en-US");

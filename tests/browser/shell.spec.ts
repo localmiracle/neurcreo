@@ -450,7 +450,9 @@ test("Смена пространства, поиск, компактное ме
     .getByRole("dialog")
     .getByRole("textbox", { name: "Поиск в пространстве" });
   await search.fill("TEST-missing-" + randomUUID());
-  await expect(page.getByRole("status")).toContainText("Совпадений нет");
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText(
+    "Совпадений нет",
+  );
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: "Поиск", exact: true }),

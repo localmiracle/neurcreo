@@ -32,6 +32,7 @@ import {
   taskInput,
 } from "../lib/schema";
 import { saveMaterial, bumpBrand, report } from "./materials";
+import { batchImportInput, batchMissingFacts, batchPackagePrefix, batchRows } from "./batch-apps";
 import { hash } from "./auth";
 import { enqueue, referenceAnalysis } from "./jobs";
 import { configure } from "./providers";
@@ -176,6 +177,86 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
   }
   if (path === "import-apps") {
     permit(a, roles.manage);
+    if (body && typeof body === "object" && "input" in body) {
+      const x = batchImportInput.parse(body);
+      const rows = batchRows(x.input, x.generation || x.forGeneration ? 40 : 200);
+      await t`select id from organizations where id=${a.org_id} for update`;
+      if (x.generation) {
+        const [existing] = await t`select j.id,j.author,v.id is not null as visible,
+          (select count(*)::int from tasks where job_id=j.id) as tasks
+          from jobs j left join visible_jobs v on v.id=j.id
+          where j.org_id=${a.org_id} and j.request_key=${x.generation.requestKey}`;
+        if (existing) {
+          check(existing.visible && existing.author === a.id, 409, "Не удалось повторить запуск партии");
+          return { job: { id: existing.id, tasks: existing.tasks } };
+        }
+      }
+      const shared = x.brand_id ? await brand(t, a, x.brand_id) : null;
+      const apps = new Map<string, Record<string, unknown>>();
+      const needsFacts = new Set<string>();
+      let created = 0;
+      for (const row of rows) {
+        const rowLocales = x.locales
+          ? [...new Set([...x.locales, ...(row.explicitLocales ? row.locales : [])])]
+          : row.locales;
+        const [byPackage] = row.package
+          ? await t`select * from visible_applications where org_id=${a.org_id} and package=${row.package}`
+          : [];
+        let owner = !row.separateBrand && shared
+          ? shared
+          : byPackage && !row.separateBrand
+            ? await brand(t, a, byPackage.brand_id)
+            : null;
+        if (!owner) {
+          const matchingBrands = await t`select id,name from visible_brands where org_id=${a.org_id} and lower(name)=lower(${row.brand}) order by (name=${row.brand}) desc limit 2`;
+          const exact = matchingBrands.find((b) => b.name === row.brand);
+          check(exact || matchingBrands.length <= 1, 422, "Строка " + row.line + ": выберите бренд с точным названием");
+          owner = exact || matchingBrands[0] || await write(t, a, "brands", {
+            name: row.brand, profile: { status: "draft" },
+          });
+        }
+        check(!byPackage || byPackage.brand_id === owner.id, 409, "Строка " + row.line + ": package ID уже относится к другому бренду");
+        const matches = byPackage ? [] : await t`select * from visible_applications where org_id=${a.org_id} and brand_id=${owner.id} and lower(name)=lower(${row.name}) and (${!row.package} or starts_with(package,${batchPackagePrefix})) limit 2`;
+        check(matches.length <= 1, 422, "Строка " + row.line + ": укажите package ID, есть приложения с таким названием");
+        let app = byPackage || matches[0];
+        if (!app) {
+          app = await write(t, a, "applications", {
+            name: row.name,
+            brand_id: owner.id,
+            package: row.package || batchPackagePrefix + hash(owner.id + ":" + row.name.toLocaleLowerCase()).slice(0, 24),
+            facts: row.facts || batchMissingFacts,
+            locales: rowLocales,
+          });
+          created++;
+        } else {
+          const fillFacts = app.facts === batchMissingFacts && row.facts;
+          const placeholder = String(app.package).startsWith(batchPackagePrefix);
+          const replacePackage = placeholder && row.package;
+          const combinedLocales = x.locales
+            ? [...new Set<string>([...app.locales, ...rowLocales])]
+            : null;
+          const locales = combinedLocales && combinedLocales.length > app.locales.length
+            ? combinedLocales
+            : !x.locales && placeholder && row.explicitLocales ? row.locales : app.locales;
+          if (fillFacts || replacePackage || locales !== app.locales)
+            app = await write(t, a, "applications", {
+              ...app,
+              facts: fillFacts || app.facts,
+              package: replacePackage || app.package,
+              locales,
+            });
+        }
+        if (app.facts === batchMissingFacts) needsFacts.add(app.id);
+        else needsFacts.delete(app.id);
+        apps.set(app.id, { ...app, brand: owner.name });
+      }
+      if (x.generation) {
+        const job = await enqueue(t, a, { ...x.generation, apps: [...apps.keys()], locales: x.locales });
+        return { job };
+      }
+      return { count: apps.size, created, missingFacts: needsFacts.size, apps: [...apps.values()] };
+    }
+
     const x = z
       .object({ brand_id: id, csv: z.string().max(200000) })
       .parse(body);

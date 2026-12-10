@@ -586,6 +586,12 @@ input:disabled {
 .field small {
   text-align: right;
 }
+.element-control {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
 .check {
   display: inline-flex;
   align-items: center;
@@ -1711,3 +1717,267 @@ details.listing-preview:not([open]) summary {
 .clarifications p { margin: 0 0 8px; }
 .clarifications label { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 .clarifications input[type="checkbox"] { flex: none; width: auto; }
+
+.mockup-source {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.mockup-source p {
+  margin: 0;
+  font-size: 12px;
+}
+.mockup-source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr));
+  gap: 8px;
+  max-height: 270px;
+  overflow: auto;
+  padding: 2px;
+}
+.mockup-source-grid label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 6px;
+  background: var(--sub);
+  border-radius: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.mockup-source-grid label:has(input:checked) {
+  outline: 1px solid var(--focus);
+}
+.mockup-source-grid img {
+  width: 100%;
+  height: 85px;
+  object-fit: contain;
+}
+.mockup-source-grid input {
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.mockup-series {
+  margin: 0 0 12px;
+}
+.mockup-series figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.mockup-series figcaption a,
+.mockup-return {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mockup-return {
+  display: inline-block;
+  margin: 12px 14px 0;
+  font-size: 12px;
+}
+.mockup-series-strip {
+  display: grid;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.mockup-series-strip a:focus-visible {
+  outline-offset: -3px;
+  z-index: 1;
+}
+.mockup-series-strip img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mockup-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 55px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: var(--sub);
+  cursor: pointer;
+}
+.mockup-drop:hover {
+  border-color: var(--focus);
+}
+.mockup-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.mockup-drop span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mockup-drop strong,
+.mockup-drop small {
+  font-size: 12px;
+}
+.mockup-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.mockup-drop:has(input:disabled) {
+  cursor: wait;
+}
+.mockup-screen-order {
+  margin: 0;
+  padding-inline-start: 22px;
+  font-size: 12px;
+}
+.mockup-screen-order li {
+  padding-block: 2px;
+}
+.mockup-screen-order li span {
+  display: inline-block;
+  max-width: calc(100% - 65px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.mockup-screen-order li .icon {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  vertical-align: middle;
+}
+.mockup-screen-error {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.batch-input-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: -6px;
+  font-size: 13px;
+}
+.batch-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.batch-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.batch-file:hover,
+.batch-file:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.batch-materials,
+.batch-advanced fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.batch-materials legend {
+  padding: 0;
+  margin-bottom: 5px;
+  font-weight: 580;
+}
+.batch-materials label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.batch-materials input {
+  flex: none;
+  margin: 0;
+}
+.batch-form > .actions > .primary {
+  width: 100%;
+}
+.batch-advanced:not([open]) summary {
+  margin-bottom: 0;
+}
+.batch-advanced .actions {
+  margin-top: 12px;
+}
+.locale-picker {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.locale-picker > label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 580;
+}
+.locale-step {
+  display: grid;
+  gap: 6px;
+}
+.locale-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.locale-selection li {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding-inline-start: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.locale-selection span {
+  overflow-wrap: anywhere;
+}
+.locale-selection button {
+  flex: none;
+  min-height: 28px;
+  padding: 0 7px;
+  border-color: transparent;
+  background: transparent;
+}

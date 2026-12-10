@@ -71,6 +71,7 @@ export const kinds = [
   "icon",
   "banner",
   "screenshot",
+  "mockup",
   "square",
   "portrait",
   "landscape",
@@ -80,12 +81,14 @@ export const kinds = [
   "logo",
   "reference",
 ] as const;
+export const mockupFrame: [number, number] = [1080, 1920];
 export const presetSizes: Record<string, [number, number]> = {
   icon: [512, 512],
   banner: [1024, 500],
   square: [1024, 1024],
   portrait: [1080, 1920],
   landscape: [1920, 1080],
+  mockup: mockupFrame,
 };
 export const taskInput = z.object({
   apps: z.array(id).min(1).max(40),
@@ -96,6 +99,7 @@ export const taskInput = z.object({
         "icon",
         "banner",
         "screenshot",
+        "mockup",
         "square",
         "portrait",
         "landscape",
@@ -111,6 +115,7 @@ export const taskInput = z.object({
     .min(1)
     .max(8),
   locales: locales.optional(),
+  addMissingLocales: z.boolean().default(false),
   count: z.number().int().min(1).max(8).default(1),
   provider: z.enum(["openai", "gemini", "compatible"]).default("openai"),
   field: z.enum(["all", "title", "short", "full"]).default("all"),
@@ -130,6 +135,8 @@ export const taskInput = z.object({
       z.enum(["auto", "required", "excluded", "preserve"]),
     )
     .default({}),
+  objectDetails: z.string().trim().max(600).default(""),
+  screens: z.array(id).max(8).default([]),
 });
 export const knowledgeInput = z.object({
   id: id.optional(),

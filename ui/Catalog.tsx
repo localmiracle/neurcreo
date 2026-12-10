@@ -1,6 +1,7 @@
 "use client";
 import { tr } from "@/lib/i18n";
 import { roles } from "@/lib/roles";
+import { brandLanguageEntries, localeName } from "@/lib/locales";
 import AsoPortfolio from "./AsoPortfolio";
 import AsoKnowledge from "./AsoKnowledge";
 import { useEffect, useState } from "react";
@@ -30,6 +31,7 @@ import {
   fileUrl,
 } from "@/lib/client";
 import { Badge, Empty, Head, Loading, Pager, Panel } from "./common";
+import { LocaleOptions } from "./LocalePicker";
 export default function Catalog({
   type,
   initialSearch = "",
@@ -51,6 +53,7 @@ export default function Catalog({
     [selected, setSelected] = useState<string[]>([]),
     [error, setError] = useState("");
   const [extra, setExtra] = useState<Record<string, string>>({});
+  const [moreFilters, setMoreFilters] = useState(false);
   const viewKey =
     "studio-view:" + ctx.me.user.id + ":" + ctx.me.user.org_id + ":" + type;
   function saveView() {
@@ -94,14 +97,16 @@ export default function Catalog({
           quality: "materials",
         } as Record<string, string>
       )[type] || type;
+  const applicationFilters = type === "applications" || analyze;
+  const materialFilters = path === "materials";
+  const materialKind = type === "assets" ? "visual" : type === "quality" ? "metadata" : "";
   const [poll, setPoll] = useState(0);
   const state = useLoad<Page>(
       query(path, {
         ...extra,
         q: search,
         status: type === "reviews" ? status || "pending" : status,
-        kind:
-          type === "assets" ? "visual" : type === "quality" ? "metadata" : "",
+        kind: materialKind,
         app,
         brand: brandFilter,
         page,
@@ -118,6 +123,16 @@ export default function Catalog({
       (r) =>
         r.generation || ["queued", "running"].includes(r.latest_nlp_task || ""),
     );
+  const localeOptions = useLoad<{ locales: string[] }>(
+    moreFilters && (applicationFilters || materialFilters)
+      ? query(applicationFilters ? "application-locales" : "material-locales", {
+          brand: brandFilter,
+          app,
+          kind: materialKind,
+        })
+      : null,
+    ctx.revision,
+  );
   useEffect(() => {
     if (!hasActive) return;
     const timer = setInterval(() => {
@@ -197,7 +212,7 @@ export default function Catalog({
           {type === "applications" && manage && (
             <>
               <button onClick={() => ctx.action("import")}>
-                <Upload size={15} /> Импорт CSV
+                <Upload size={15} /> {tr("Добавить списком")}
               </button>
               {tool("application", "Создать приложение")}
             </>
@@ -350,14 +365,30 @@ export default function Catalog({
               <option value="without-nlp">Без отчёта NLP</option>
             </select>
           )}
-          {(type === "applications" || analyze) && (
-            <details className="filter-extra">
+          {(applicationFilters || materialFilters) && (
+            <details className="filter-extra" onToggle={(event) => setMoreFilters(event.currentTarget.open)}>
               <summary data-tour-anchor="more-filters">
                 {tr("Ещё фильтры")}
               </summary>
               <div className="two">
-                {[
-                  ["locale", "Локаль"],
+                <label className="field">
+                  Локаль
+                  <select
+                    name="locale"
+                    value={extra.locale || ""}
+                    disabled={!localeOptions.data && !extra.locale}
+                    onChange={(e) => {
+                      setExtra({ ...extra, locale: e.target.value });
+                      setPage(1);
+                      setSelected([]);
+                    }}
+                  >
+                    <option value="">{tr("Все языки")}</option>
+                    <LocaleOptions codes={[...(localeOptions.data?.locales || []), ...(extra.locale ? [extra.locale] : [])]} />
+                  </select>
+                  {localeOptions.error && <small className="error-text">{localeOptions.error}</small>}
+                </label>
+                {applicationFilters && [
                   ["market", "Рынок"],
                   ["owner", "Ответственный"],
                   ["category", "Категория"],
@@ -373,7 +404,7 @@ export default function Catalog({
                     />
                   </label>
                 ))}
-                <label className="check">
+                {applicationFilters && <label className="check">
                   <input
                     type="checkbox"
                     checked={extra.errors === "1"}
@@ -386,7 +417,7 @@ export default function Catalog({
                     }}
                   />
                   Есть ошибки
-                </label>
+                </label>}
               </div>
             </details>
           )}
@@ -522,6 +553,7 @@ export default function Catalog({
                     r.profile?.category ||
                     (r.kind && label(r.kind)) ||
                     r.package}
+                  {r.locale && " · " + localeName(r.locale)}
                 </small>
                 <Badge value={r.status || r.profile?.status} />
               </button>
@@ -689,7 +721,7 @@ export default function Catalog({
                     ) : type === "quality" ? (
                       <>
                         <td>{r.app}</td>
-                        <td>{r.locale}</td>
+                        <td>{r.locale ? localeName(r.locale) : "—"}</td>
                         <td>
                           {r.quality.points} / {r.quality.available}{" "}
                           {r.quality.partial ? "· частичная" : ""}
@@ -758,6 +790,11 @@ export function BrandPage({ id, ctx }: { id: string; ctx: Context }) {
           <p className="inset">
             {b.profile.keywords || "Ключевые фразы пока не заданы"}
           </p>
+          {b.profile.languages && (
+            <p className="inset muted">
+              {tr("Языки бренда")} · {brandLanguageEntries(b.profile.languages).map(localeName).join(", ")}
+            </p>
+          )}
         </Panel>
       </div>
       <h2 className="subhead">Ключевые фразы</h2>
@@ -769,7 +806,7 @@ export function BrandPage({ id, ctx }: { id: string; ctx: Context }) {
           <div className="flow" key={k.id}>
             <b>{k.keyword}</b>
             <span>
-              {k.locale} · {k.cluster}
+              {localeName(k.locale)} · {k.cluster}
             </span>
             <small>{k.priority}</small>
           </div>
@@ -865,10 +902,15 @@ export function ApplicationPage({
       {tab === "creative" || tab === "aso" ? (
         studio(tab, r)
       ) : tab === "localizations" ? (
-        <Panel title="Целевые локали">
+        <Panel title="Языки приложения">
+          {roles.manage.includes(ctx.me.user.role) && (
+            <div className="inset">
+              <button onClick={() => ctx.action("application", r)}>{tr("Изменить языки")}</button>
+            </div>
+          )}
           {r.locales.map((l) => (
             <div className="flow" key={l}>
-              <b>{l}</b>
+              <b>{localeName(l)}</b>
               <button
                 data-tour-anchor={"editor-" + l}
                 onClick={() =>
@@ -898,7 +940,7 @@ export function ApplicationPage({
               <dt>Категория</dt>
               <dd>{r.category || "—"}</dd>
               <dt>Локализации</dt>
-              <dd>{r.locales.join(", ")}</dd>
+              <dd>{r.locales.map(localeName).join(", ")}</dd>
               <dt>Бренд</dt>
               <dd>
                 <button

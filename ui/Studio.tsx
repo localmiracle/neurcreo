@@ -30,6 +30,7 @@ import {
 } from "./Materials";
 import { Analytics, Automation, Settings } from "./Operations";
 import Generation from "./Generation";
+import AppBatchImport from "./AppBatchImport";
 function SearchModal({ close, ctx }: { close: () => void; ctx: Context }) {
   const [q, setQ] = useState("");
   const apps = useLoad<Page>(
@@ -139,7 +140,8 @@ function workspacePage(route: string, ctx: Context, initialSearch?: string) {
         <StudioView
           type={type}
           app={app}
-          preferredLocale={routeLocale}
+          preferredLocale={type === "aso" ? routeLocale : undefined}
+          preferredSeries={type === "creative" ? routeLocale : undefined}
           ctx={ctx}
         />
       )}
@@ -337,7 +339,9 @@ export default function Studio() {
         </div>
       )}
       {modal &&
-        (formTitles[modal.mode] ? (
+        (modal.mode === "import" ? (
+          <AppBatchImport ctx={ctx} close={close} />
+        ) : formTitles[modal.mode] ? (
           <GeneralForm
             key={modal.mode + modal.item?.id}
             mode={modal.mode}

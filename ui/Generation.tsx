@@ -1,6 +1,6 @@
 "use client";
-import { useState, type FormEvent } from "react";
-import { Play, SlidersHorizontal, Save, Layers3 } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
 import {
   type Context,
   type Entity,
@@ -13,7 +13,32 @@ import {
 } from "@/lib/client";
 import { Field, Modal } from "./common";
 import MaskCanvas from "./MaskCanvas";
-import { presetSizes } from "@/lib/schema";
+import LocalePicker, { LocaleOptions } from "./LocalePicker";
+import { mockupFrame, presetSizes } from "@/lib/schema";
+import { tr } from "@/lib/i18n";
+import { playLocales } from "@/lib/locales";
+const elementControls = [
+  "Логотип",
+  "Фон",
+  "Персонаж",
+  "Текст",
+  "Палитра",
+  "Объекты",
+  "Иконки",
+  "Макет устройства",
+];
+const elementModes = [
+  ["auto", "Авто"],
+  ["required", "Добавить"],
+  ["excluded", "Исключить"],
+  ["preserve", "Сохранить"],
+];
+const objectExamples: Record<string, string> = {
+  required: "Например, золотые монеты на переднем плане",
+  excluded: "Например, карты и фишки",
+  preserve: "Например, золотой сундук справа",
+};
+
 export default function Generation({
   type,
   app,
@@ -23,6 +48,7 @@ export default function Generation({
   preset,
   initialSelection,
   selectedRows,
+  batchNotice,
   embedded = false,
 }: {
   type: string;
@@ -33,10 +59,19 @@ export default function Generation({
   preset?: Entity;
   initialSelection?: { apps: string[]; types: string[]; locales?: string[] };
   selectedRows?: Entity[];
+  batchNotice?: string;
   embedded?: boolean;
 }) {
   const initial: Record<string, unknown> | undefined =
     initialSelection || preset?.settings;
+  const initialElements = initial?.elements as Record<string, string> | undefined;
+  const [objectMode, setObjectMode] = useState(initialElements?.["Объекты"] || "auto");
+  const [objectDetails, setObjectDetails] = useState(String(initial?.objectDetails || ""));
+  const screenUpload = useRef(false);
+  const attempt = useRef<{ fingerprint: string; requestKey: string } | null>(null);
+  const [uploadedScreens, setUploadedScreens] = useState<Entity[]>([]);
+  const [uploadingScreens, setUploadingScreens] = useState(false);
+  const [screenError, setScreenError] = useState("");
   const [mask, setMask] = useState("");
   const [ids, setIds] = useState<string[]>(
       (initial?.apps as string[]) ||
@@ -66,14 +101,16 @@ export default function Generation({
           "openai",
       ),
     ),
-    [locales, setLocales] = useState(
-      String(
-        (initial?.locales as string[])?.join(", ") || source?.locale || "",
-      ),
+    [locList, setLocales] = useState<string[]>(
+      (initial?.locales as string[]) || (source?.locale ? [source.locale] : []),
     ),
     [count, setCount] = useState(Number(initial?.count || 1)),
     [strength, setStrength] = useState(Number(initial?.strength ?? 65)),
     [refids, setRefids] = useState<string[]>((initial?.refs as string[]) || []),
+    [screenIds, setScreenIds] = useState<string[]>(
+      (initial?.screens as string[]) ||
+        (source?.kind === "screenshot" && source.payload.source === "upload" ? [source.id] : []),
+    ),
     [auto, setAuto] = useState(initial?.useBrandRefs !== false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -99,9 +136,16 @@ export default function Generation({
       : null,
     ctx.revision,
   );
+  const shots = useLoad<Page>(
+    types.includes("mockup") && ids.length === 1
+      ? "materials?app=" + ids[0] + "&kind=screenshot&size=100"
+      : null,
+    ctx.revision,
+  );
   const cap = ctx.me.capabilities.find((p) => p.provider === provider);
   const batch = type === "automation",
-    visual = types.some(
+    mockup = types.includes("mockup"),
+    aiVisual = types.some(
       (k) =>
         ![
           "metadata",
@@ -111,41 +155,129 @@ export default function Generation({
           "embedding",
           "intent-analysis",
           "visual-check",
+          "mockup",
         ].includes(k),
     ),
+    visual = aiVisual || mockup,
     needText =
       types.includes("metadata") ||
       types.includes("intent-analysis") ||
       types.includes("visual-check") ||
       types.includes("reference-analysis");
+  const listedScreens = shots.data?.items || [];
+  const portraitShots = [
+    ...uploadedScreens.filter((r) => r.app_id === ids[0] && !listedScreens.some((item) => item.id === r.id)),
+    ...listedScreens,
+  ].filter((r) => r.payload.source === "upload" && Number(r.payload.height) > Number(r.payload.width));
+  const orderedScreens = screenIds.filter((id) => portraitShots.some((r) => r.id === id));
+  const completeScreens = !orderedScreens.length || orderedScreens.length === count;
   const available =
     (!types.includes("embedding") ||
       (cap?.connected &&
         cap.embeddingModel &&
         (source?.kind === "metadata" || provider === "gemini"))) &&
-    (!visual || cap?.image) &&
+    (!aiVisual || cap?.image) &&
+    (!mockup || (cap?.image && cap.text)) &&
     (!needText || cap?.text) &&
     (!types.includes("nlp") ||
       ctx.me.capabilities.some((p) => p.provider === "nlp" && p.connected));
-  const locList = locales.split(/[,;\s]+/).filter(Boolean);
+  const selectedApps = (app ? [app] : options).filter((row) => ids.includes(row.id));
+  const commonLocales = selectedApps.length === ids.length
+    ? (selectedApps[0]?.locales || []).filter((code) =>
+        selectedApps.every((row) => row.locales.includes(code)),
+      )
+    : undefined;
+  const hasLocaleOptions = types.some((k) => ["metadata", "quality", "nlp"].includes(k));
+  const mockupLanguage = mockup && !hasLocaleOptions;
+  const canAddLocales = types.includes("metadata") || mockupLanguage;
+  const requestedLocales = mockupLanguage ? locList.slice(0, 1) : locList;
+  const existingLocales = commonLocales || [];
+  const additionalLocales = canAddLocales
+    ? [...new Set([...playLocales, ...selectedApps.flatMap((row) => row.locales)])]
+      .filter((code) => !existingLocales.includes(code))
+    : [];
+  const willAddLocales = canAddLocales && requestedLocales.some((code) =>
+    selectedApps.some((row) => !row.locales.includes(code)),
+  );
   const total = ids.reduce(
     (n, id) =>
       n +
       types.reduce(
         (v, k) =>
           v +
-          (["metadata", "quality", "nlp"].includes(k)
-            ? locList.length ||
-              options.find((r) => r.id === id)?.locales.length ||
-              1
-            : 1) *
-            (["quality", "nlp", "reference-analysis"].includes(k) ? 1 : count),
+          (k === "mockup"
+            ? 1
+            : ["metadata", "quality", "nlp"].includes(k)
+              ? locList.length ||
+                options.find((r) => r.id === id)?.locales.length ||
+                1
+              : 1) *
+            (["quality", "nlp", "reference-analysis", "mockup"].includes(k)
+              ? 1
+              : count),
         0,
       ),
     0,
   );
   function toggle(v: string, arr: string[], set: (a: string[]) => void) {
     set(arr.includes(v) ? arr.filter((k) => k !== v) : [...arr, v]);
+  }
+  async function addScreens(files: File[]) {
+    if (!files.length || !single || ids.length !== 1 || screenUpload.current) return;
+    if (files.length + orderedScreens.length > 5) {
+      setScreenError("В серии помещается до пяти скриншотов. Убери лишние файлы и повтори.");
+      return;
+    }
+    screenUpload.current = true;
+    setUploadingScreens(true);
+    setScreenError("");
+    const added: Entity[] = [];
+    const errors: string[] = [];
+    try {
+      for (const file of files) {
+        try {
+          if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
+            throw Error("выбери PNG, JPEG или WebP");
+          if (file.size > 12 * 1024 * 1024)
+            throw Error("файл больше 12 МБ");
+          const preview = await createImageBitmap(file);
+          const portrait = preview.height > preview.width;
+          preview.close();
+          if (!portrait) throw Error("нужен вертикальный скриншот");
+          const data = new FormData();
+          data.set("file", file);
+          data.set("name", file.name.slice(0, 180));
+          data.set("kind", "screenshot");
+          data.set("brand_id", single.brand_id);
+          data.set("app_id", single.id);
+          const loc = locList[0];
+          if (loc && single.locales.includes(loc)) data.set("locale", loc);
+          added.push(await api("upload", data));
+        } catch (e) {
+          errors.push(file.name + " — " + (e instanceof Error ? e.message : "загрузка не удалась"));
+        }
+      }
+      if (added.length) {
+        setUploadedScreens((prev) => [...added, ...prev]);
+        setScreenIds((prev) => [...prev, ...added.map((r) => r.id)]);
+        setCount(Math.max(3, orderedScreens.length + added.length));
+        ctx.refresh();
+      }
+      setScreenError(errors.join("\n"));
+    } finally {
+      screenUpload.current = false;
+      setUploadingScreens(false);
+    }
+  }
+  function moveScreen(id: string, delta: number) {
+    setScreenIds((current) => {
+      const currentIndex = current.indexOf(id);
+      const next = [...current];
+      const neighbor = current.indexOf(orderedScreens[orderedScreens.indexOf(id) + delta]);
+      if (currentIndex < 0 || neighbor < 0) return current;
+      [next[currentIndex], next[neighbor]] = [next[neighbor], next[currentIndex]];
+      return next;
+    });
   }
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -163,27 +295,19 @@ export default function Generation({
         source: source?.id,
         mask: mask || undefined,
         count,
-        locales: locList.length ? locList : undefined,
+        locales: requestedLocales.length ? requestedLocales : undefined,
+        addMissingLocales: canAddLocales && requestedLocales.length > 0,
         strength,
         refs: refids,
-        useBrandRefs: auto,
-        width: +(f.get("width") || 1024),
-        height: +(f.get("height") || 1024),
+        screens: mockup ? orderedScreens : [],
+        useBrandRefs: mockup && !aiVisual ? false : auto,
+        width: mockup && !aiVisual ? mockupFrame[0] : +(f.get("width") || 1024),
+        height: mockup && !aiVisual ? mockupFrame[1] : +(f.get("height") || 1024),
         field: f.get("field") || "all",
         prompt: f.get("prompt") || "",
         review: f.has("review"),
-        elements: Object.fromEntries(
-          [
-            "Логотип",
-            "Фон",
-            "Персонаж",
-            "Текст",
-            "Палитра",
-            "Объекты",
-            "Иконки",
-            "Макет устройства",
-          ].map((k) => [k, f.get(k) || "auto"]),
-        ),
+        elements: Object.fromEntries(elementControls.map((k) => [k, f.get(k) || "auto"])),
+        objectDetails: aiVisual && objectMode !== "auto" ? objectDetails : "",
       };
       if (type === "reference-analysis" && source) {
         await api("reference-analysis", { id: source.id, provider });
@@ -193,7 +317,10 @@ export default function Generation({
         await api("presets", { name: presetName, settings: config });
         ctx.notify("Пресет сохранён");
       } else {
-        await api("jobs", { ...config, requestKey: crypto.randomUUID() });
+        const fingerprint = JSON.stringify(config);
+        if (attempt.current?.fingerprint !== fingerprint)
+          attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
+        await api("jobs", { ...config, requestKey: attempt.current.requestKey });
         ctx.notify("Задание добавлено в очередь");
         nav("automation");
       }
@@ -238,6 +365,10 @@ export default function Generation({
                     (o) => o.value,
                   );
                   setIds(chosen);
+                  if (!canAddLocales)
+                    setLocales((current) => current.filter((code) =>
+                      options.filter((row) => chosen.includes(row.id)).every((row) => row.locales.includes(code)),
+                    ));
                   if (batch)
                     setRemembered(options.filter((r) => chosen.includes(r.id)));
                   setRefids([]);
@@ -287,6 +418,7 @@ export default function Generation({
             {app.name}
           </div>
         )}
+        {batchNotice && <p className="notice">{batchNotice}</p>}
         {batch ? (
           <div className="chips">
             {["icon", "banner", "metadata", "quality", "nlp"].map((k) => (
@@ -305,12 +437,16 @@ export default function Generation({
             <Field title="Материал">
               <select
                 value={types[0]}
-                onChange={(e) => setTypes([e.target.value])}
+                onChange={(e) => {
+                  setTypes([e.target.value]);
+                  if (e.target.value === "mockup") setCount(4);
+                }}
               >
                 {[
                   "icon",
                   "banner",
                   "screenshot",
+                  "mockup",
                   "square",
                   "landscape",
                   "portrait",
@@ -324,7 +460,7 @@ export default function Generation({
             </Field>
           )
         )}
-        {(visual || needText || type === "embedding") && (
+        {(aiVisual || mockup || needText || type === "embedding") && (
           <div className="two">
             <Field title="Провайдер">
               <select
@@ -344,12 +480,12 @@ export default function Generation({
                   ))}
               </select>
             </Field>
-            <Field title="Вариантов на материал">
+            <Field title={mockup ? "Слайдов в серии" : "Вариантов на материал"}>
               <input
                 type="number"
                 value={count}
-                min={1}
-                max={8}
+                min={mockup ? 3 : 1}
+                max={mockup ? 5 : 8}
                 onChange={(e) => setCount(Number(e.target.value))}
               />
             </Field>
@@ -370,18 +506,126 @@ export default function Generation({
             ))}
           </div>
         )}
-        {types.some((k) => ["metadata", "quality", "nlp"].includes(k)) && (
-          <Field title="Локали через запятую">
-            <input
-              value={locales}
-              onChange={(e) => setLocales(e.target.value)}
-              placeholder={
-                single?.locales.join(", ") || "Все локали выбранных приложений"
-              }
-            />
-          </Field>
+        {(mockupLanguage && single || hasLocaleOptions && ids.length > 0) && (
+          <div className="locale-step">
+            {mockupLanguage && single ? (
+              <Field title="Язык серии">
+                <select
+                  name="locale"
+                  value={locList[0] || single.locales[0]}
+                  onChange={(e) => setLocales([e.target.value])}
+                  disabled={busy}
+                >
+                  <LocaleOptions
+                    codes={single.locales}
+                    additionalCodes={additionalLocales.filter((code) => !single.locales.includes(code))}
+                  />
+                </select>
+              </Field>
+            ) : (
+              <LocalePicker
+                title="Языки задания"
+                value={locList}
+                onChange={setLocales}
+                codes={canAddLocales ? existingLocales : commonLocales}
+                additionalCodes={additionalLocales}
+                placeholder="Как в карточках приложений"
+                disabled={busy}
+              />
+            )}
+            {willAddLocales && <small className="muted" role="status">{tr("Новые языки добавятся в карточки при запуске.")}</small>}
+          </div>
         )}
-        {visual && (
+        {mockup && (
+          <fieldset className="mockup-source">
+            <legend>Скриншоты приложения</legend>
+            {single && ids.length === 1 && (
+              <label
+                className="mockup-drop"
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = uploadingScreens ? "none" : "copy";
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  void addScreens(Array.from(event.dataTransfer.files));
+                }}
+              >
+                <Upload size={18} aria-hidden="true" />
+                <span>
+                  <strong>{uploadingScreens ? "Загружаем скриншоты…" : "Добавить скриншоты"}</strong>
+                  <small>Выбери файлы или перетащи их сюда</small>
+                </span>
+                <input
+                  aria-label="Добавить скриншоты"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  disabled={uploadingScreens}
+                  onChange={(event) => {
+                    const files = Array.from(event.currentTarget.files || []);
+                    event.currentTarget.value = "";
+                    void addScreens(files);
+                  }}
+                />
+              </label>
+            )}
+            {screenError && <p className="mockup-screen-error" role="alert">{screenError}</p>}
+            {ids.length === 1 && !shots.data && !shots.error && (
+              <p role="status">Загружаем скриншоты библиотеки…</p>
+            )}
+            {shots.error && <p role="alert">{shots.error}</p>}
+            {orderedScreens.length > 0 && (
+              <ol className="mockup-screen-order" aria-label="Порядок слайдов">
+                {orderedScreens.map((id, index) => {
+                  const screen = portraitShots.find((r) => r.id === id)!;
+                  return (
+                    <li key={id}>
+                      <span title={screen.name}>{screen.name}</span>
+                      <button type="button" className="icon" aria-label={"Выше: " + screen.name}
+                        disabled={uploadingScreens || index === 0} onClick={() => moveScreen(id, -1)}>
+                        <ChevronUp size={14} aria-hidden="true" />
+                      </button>
+                      <button type="button" className="icon" aria-label={"Ниже: " + screen.name}
+                        disabled={uploadingScreens || index === orderedScreens.length - 1} onClick={() => moveScreen(id, 1)}>
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {portraitShots.length > 0 && (
+              <div className="mockup-source-grid">
+                {portraitShots.map((r) => {
+                  const index = orderedScreens.indexOf(r.id);
+                  return (
+                    <label key={r.id}>
+                      <img src={fileUrl(r.id, true)} alt="" width={100} height={180} loading="lazy" />
+                      <span>
+                        <input
+                          type="checkbox"
+                          checked={index >= 0}
+                          disabled={uploadingScreens || (index < 0 && orderedScreens.length >= count)}
+                          onChange={() => toggle(r.id, screenIds, setScreenIds)}
+                        />
+                        {r.name}
+                      </span>
+                      {index >= 0 && <small>Слайд {index + 1}</small>}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {ids.length > 1 && <p>Чтобы выбрать скриншоты, оставь одно приложение.</p>}
+            <p className="muted" aria-live="polite">
+              {orderedScreens.length
+                ? `Выбрано ${orderedScreens.length} из ${count}`
+                : "Без скриншотов получится концепт с нарисованными экранами."}
+            </p>
+          </fieldset>
+        )}
+        {aiVisual && (
           <>
             <Field title={"Соответствие стилю бренда · " + strength + " / 100"}>
               <input
@@ -420,42 +664,42 @@ export default function Generation({
             <details>
               <summary>Контроль элементов</summary>
               <div className="two">
-                {[
-                  "Логотип",
-                  "Фон",
-                  "Персонаж",
-                  "Текст",
-                  "Палитра",
-                  "Объекты",
-                  "Иконки",
-                  "Макет устройства",
-                ].map((k) => (
-                  <Field key={k} title={k}>
-                    <select
-                      name={k}
-                      defaultValue={String(
-                        (initial?.elements as Record<string, string>)?.[k] ||
-                          "auto",
+                {elementControls.map((control) => {
+                  const isObjects = control === "Объекты";
+                  return (
+                    <div className="element-control" key={control}>
+                      <Field title={control}>
+                        <select
+                          name={control}
+                          value={isObjects ? objectMode : undefined}
+                          defaultValue={isObjects ? undefined : initialElements?.[control] || "auto"}
+                          onChange={isObjects ? (event) => setObjectMode(event.target.value) : undefined}
+                        >
+                          {elementModes.map(([value, name]) => (
+                            <option key={value} value={value}>{name}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      {isObjects && objectMode !== "auto" && (
+                        <Field title="Какие объекты">
+                          <textarea
+                            name="objectDetails"
+                            rows={2}
+                            maxLength={600}
+                            value={objectDetails}
+                            onChange={(event) => setObjectDetails(event.target.value)}
+                            placeholder={objectExamples[objectMode]}
+                          />
+                        </Field>
                       )}
-                    >
-                      {[
-                        ["auto", "Авто"],
-                        ["required", "Добавить"],
-                        ["excluded", "Исключить"],
-                        ["preserve", "Сохранить"],
-                      ].map(([v, l]) => (
-                        <option key={v} value={v}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             </details>
           </>
         )}
-        {source && visual && provider === "openai" && cap?.masks && (
+        {source && aiVisual && provider === "openai" && cap?.masks && (
           <MaskCanvas source={source} select={setMask} />
         )}
         {type === "aso" && source?.kind === "metadata" && (
@@ -475,12 +719,22 @@ export default function Generation({
           </Field>
         )}
         {(visual || needText) && (
-          <Field title="Задание для модели">
+          <Field
+            title={
+              mockup && !aiVisual && !needText
+                ? "Фон и стиль серии"
+                : "Задание для модели"
+            }
+          >
             <textarea
               name="prompt"
               rows={3}
               defaultValue={String(initial?.prompt || "")}
-              placeholder="Укажите изменения, композицию или требования к тексту"
+              placeholder={
+                mockup && !needText
+                  ? "Например, тёмный базальт, янтарная лава и дым вдоль горизонта…"
+                  : "Укажите изменения, композицию или требования к тексту"
+              }
             />
           </Field>
         )}
@@ -496,10 +750,18 @@ export default function Generation({
           <SlidersHorizontal size={16} />
           <span>
             {total} задач ·{" "}
-            {[visual && cap?.imageModel, needText && cap?.textModel]
+            {[
+              aiVisual && cap?.imageModel,
+              needText && cap?.textModel,
+              mockup && mockupFrame.join(" × "),
+            ]
               .filter(Boolean)
               .join(" / ") || "Проверка"}
-            <small>Стоимость до ответа провайдера неизвестна</small>
+            <small>
+              {mockup
+                ? `${count} JPEG с общим фоном. Запросы к моделям: 1 текстовый, ${orderedScreens.length ? 1 : 1 + count} графических`
+                : "Стоимость до ответа провайдера неизвестна"}
+            </small>
           </span>
         </div>
         {!available && (
@@ -544,7 +806,7 @@ export default function Generation({
           <button
             className="primary"
             disabled={
-              busy || !available || (!total && type !== "reference-analysis")
+              busy || !available || uploadingScreens || (mockup && (!completeScreens || count < 3 || count > 5 || !!shots.error || (ids.length === 1 && !shots.data))) || (!total && type !== "reference-analysis")
             }
           >
             <Play size={14} />

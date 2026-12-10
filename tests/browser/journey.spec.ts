@@ -51,11 +51,7 @@ test("Две локали сохраняют свои версии текста,
 
   await page.goto("/#application/" + app.id + "/localizations");
   await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
-  await page
-    .locator(".flow")
-    .filter({ hasText: "en-US" })
-    .getByRole("button", { name: "Открыть редактор" })
-    .click();
+  await page.locator('[data-tour-anchor="editor-en-US"]').click();
   await expect(page).toHaveURL(/\/aso\/en-US$/);
   const picker = page.getByRole("combobox", {
     name: "Локализация",
@@ -103,7 +99,7 @@ test("Две локали сохраняют свои версии текста,
     await page.goto("/#application/" + app.id + "/creative");
     await page.getByRole("button", { name: "Загрузить исходник" }).click();
     await page.getByLabel("Тип материала").selectOption("banner");
-    await page.getByLabel("Локализация изображения").selectOption(loc);
+    await page.getByLabel("Язык изображения").selectOption(loc);
     await page.locator("input[type=file]").setInputFiles({
       name: loc + ".jpg",
       mimeType: "image/jpeg",

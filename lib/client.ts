@@ -270,6 +270,7 @@ export const labels: Record<string, string> = {
   icon: "Иконка",
   banner: "Feature Graphic",
   screenshot: "Скриншот",
+  mockup: "Бесшовные мокапы",
   reference: "Референс",
   square: "Квадрат",
   portrait: "Вертикальный креатив",

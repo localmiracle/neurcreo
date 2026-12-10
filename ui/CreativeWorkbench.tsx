@@ -12,12 +12,16 @@ import {
 } from "@/lib/client";
 import { Panel, Empty, Loading, Badge, Field, Pager } from "./common";
 import Generation from "./Generation";
+type Carousel = { id: string; position: number; total: number; concept: boolean };
+
 export default function CreativeWorkbench({
   app,
   ctx,
+  seriesId,
 }: {
   app: Entity;
   ctx: Context;
+  seriesId?: string;
 }) {
   const [page, setPage] = useState(1),
     [focus, setFocus] = useState(""),
@@ -27,13 +31,20 @@ export default function CreativeWorkbench({
     const timer = setInterval(() => setTick((n) => n + 1), 8000);
     return () => clearInterval(timer);
   }, []);
+  const setPath = "materials?kind=mockup&app=" + app.id + "&set=";
+  const studioLink = "#application/" + app.id + "/creative";
+  const positionOf = (r: Entity) => (r.payload.carousel as Carousel).position;
   const st = useLoad<Page>(
-      "materials?app=" + app.id + "&kind=visual&page=" + page,
-      ctx.revision + tick,
-    ),
-    rows = st.data?.items || [],
-    current = rows.find((r) => r.id === focus) || rows[0],
-    other = rows.find((r) => r.id === compare && r.id !== current?.id);
+    seriesId ? setPath + encodeURIComponent(seriesId) : "materials?app=" + app.id + "&kind=visual&page=" + page,
+    ctx.revision + tick,
+  );
+  const rows = st.data?.items || [];
+  const sorted = seriesId ? [...rows].sort((a, b) => positionOf(a) - positionOf(b)) : rows;
+  const current = sorted.find((r) => r.id === focus) || sorted[0];
+  const other = sorted.find((r) => r.id === compare && r.id !== current?.id);
+  const carousel = current?.payload.carousel as Carousel | undefined;
+  const set = useLoad<Page>(carousel && !seriesId ? setPath + carousel.id : null, ctx.revision + tick);
+  const slides = seriesId ? sorted : [...(set.data?.items || [])].sort((a, b) => positionOf(a) - positionOf(b));
   return (
     <div className="workbench">
       <aside>
@@ -52,15 +63,33 @@ export default function CreativeWorkbench({
         )}
       </aside>
       <Panel title="Галерея результатов" tourAnchor="gallery">
+        {seriesId && <a className="mockup-return" href={studioLink}>Все креативы</a>}
         {!st.data ? (
           <Loading error={st.error} />
         ) : !rows.length ? (
           <Empty
-            title="Здесь появятся креативы"
-            text="Настройте генерацию или загрузите исходное изображение."
+            title={seriesId ? "Серия недоступна" : "Здесь появятся креативы"}
+            text={seriesId ? "Проверьте ссылку и рабочее пространство." : "Настройте генерацию или загрузите исходное изображение."}
           />
         ) : (
           <div className="work-gallery">
+            {carousel && (
+              <figure className="mockup-series">
+                <figcaption>
+                  <span>{carousel.concept ? "Концепт серии" : "Серия скриншотов"} · {carousel.total} слайдов</span>
+                  {!seriesId && <a href={studioLink + "/" + carousel.id}>Открыть серию</a>}
+                </figcaption>
+                {set.error && <p role="alert">{set.error}</p>}
+                {!seriesId && !set.data && !set.error && <p role="status">Загружаем серию…</p>}
+                <div className="mockup-series-strip" style={{ gridTemplateColumns: `repeat(${carousel.total}, minmax(0, 1fr))` }}>
+                  {slides.map((slide) => (
+                    <a key={slide.id} href={fileUrl(slide.id)} target="_blank" rel="noreferrer" aria-label={`Слайд ${positionOf(slide)}: ${slide.payload.title}`}>
+                      <img src={fileUrl(slide.id, true)} alt="" width={180} height={320} />
+                    </a>
+                  ))}
+                </div>
+              </figure>
+            )}
             <a href={fileUrl(current.id)} target="_blank" rel="noreferrer">
               <img src={fileUrl(current.id)} alt={current.name} />
             </a>
@@ -71,7 +100,7 @@ export default function CreativeWorkbench({
               </div>
             )}
             <div className="gallery-strip">
-              {rows.map((r) => (
+              {sorted.map((r) => (
                 <button
                   className={r.id === current.id ? "chosen" : ""}
                   key={r.id}
@@ -84,7 +113,7 @@ export default function CreativeWorkbench({
             </div>
           </div>
         )}
-        <Pager
+        {!seriesId && <Pager
           page={page}
           more={!!st.data?.more}
           set={(n) => {
@@ -92,7 +121,7 @@ export default function CreativeWorkbench({
             setFocus("");
             setCompare("");
           }}
-        />
+        />}
       </Panel>
       <Panel title="Свойства">
         {current ? (

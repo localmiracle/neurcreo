@@ -143,6 +143,12 @@ export async function saveMaterial(t: Tx, a: Actor, v: NewMaterial) {
       issues.push(
         "Feature Graphic требует JPEG или 24-битный PNG без прозрачности",
       );
+    if (
+      v.kind === "mockup" &&
+      !(["image/jpeg", "image/png"].includes(String(v.payload.mime)) &&
+        !v.payload.alpha && Number(v.payload.bytes) <= 8_000_000)
+    )
+      issues.push("Для Google Play нужен PNG или JPEG без прозрачности, до 8 МБ");
     quality = { issues };
   }
   const [row] =

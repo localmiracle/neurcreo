@@ -1,5 +1,6 @@
 "use client";
 import { percent, nlpState } from "@/lib/aso-display";
+import { localeName } from "@/lib/locales";
 import type { Obj } from "@/lib/client";
 type Operation = {
   status?: string;
@@ -34,7 +35,7 @@ export default function NlpReport({
     <details className="report-block nlp-report" open>
       <summary>Google Natural Language</summary>
       <small>
-        {String(report.locale)} · API {String(report.api)} · версия{" "}
+        {localeName(String(report.locale || "—"))} · API {String(report.api)} · версия{" "}
         {String(report.version || "—")}
       </small>
       <h3>Классификация текста</h3>

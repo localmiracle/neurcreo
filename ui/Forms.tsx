@@ -14,6 +14,8 @@ import {
 import { Field, Modal } from "./common";
 import { tr } from "@/lib/i18n";
 import { kinds } from "@/lib/schema";
+import { brandLanguageEntries, playLocales } from "@/lib/locales";
+import LocalePicker, { LocaleOptions } from "./LocalePicker";
 export const dataOf = (form: HTMLFormElement) =>
   Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
 export function ExportOptions() {
@@ -108,7 +110,6 @@ export const profileFields: Record<string, string> = {
   audience: "Целевая аудитория",
   rights: "Права на использование",
   markets: "Рынки",
-  languages: "Языки",
   owner: "Ответственный",
   style: "Визуальный стиль",
   colors: "Палитра",
@@ -127,7 +128,6 @@ export const formTitles: Record<string, string> = {
   knowledge: "Документ базы знаний",
   exports: "Экспорт материалов",
   invite: "Пригласить сотрудника",
-  import: "Импорт приложений",
   reference: "Параметры референса",
 };
 export function GeneralForm({
@@ -149,10 +149,16 @@ export function GeneralForm({
     [files, setFiles] = useState<File[]>([]),
     [body, setBody] = useState(item?.body || ""),
     [uploadInfo, setUploadInfo] = useState("");
+  const [appLocales, setAppLocales] = useState(item?.locales || ["ru-RU"]);
+  const [brandLanguages, setBrandLanguages] = useState<string[] | null>(null);
+  const savedBrandLanguages = brandLanguageEntries(item?.profile?.languages);
   const apps = useLoad<Page>(
     mode === "upload" && brand ? "applications?size=100&brand=" + brand : null,
     ctx.revision,
   );
+  const uploadLocales = apps.data?.items.find((entry) => entry.id === uploadApp)?.locales
+    || (item?.app_id === uploadApp ? item?.locales : undefined)
+    || [];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -165,22 +171,23 @@ export function GeneralForm({
           name: v.name,
           id: item?.id || undefined,
           version: item?.version,
-          profile: Object.fromEntries(
-            [...Object.keys(profileFields), "status"].map((k) => [
-              k,
-              v[k] ?? item?.profile?.[k] ?? "",
-            ]),
-          ),
+          profile: {
+            ...Object.fromEntries(
+              [...Object.keys(profileFields), "status"].map((k) => [
+                k,
+                v[k] ?? item?.profile?.[k] ?? "",
+              ]),
+            ),
+            languages: brandLanguages?.join(", ") ?? item?.profile?.languages ?? "",
+          },
         });
       if (mode === "application")
         result = await api("applications", {
           ...v,
           id: item?.id || undefined,
           brand_id: item?.id ? item.brand_id : v.brand_id,
-          locales: v.locales.split(/[,; ]+/).filter(Boolean),
+          locales: appLocales,
         });
-      if (mode === "import")
-        await api("import-apps", { brand_id: v.brand_id, csv: v.csv });
       if (mode === "knowledge")
         await api("knowledge", {
           ...v,
@@ -307,6 +314,13 @@ export function GeneralForm({
                 </select>
               </Field>
             </div>
+            <LocalePicker
+              title="Языки бренда"
+              value={brandLanguages ?? savedBrandLanguages}
+              onChange={setBrandLanguages}
+              codes={[...new Set([...playLocales, ...savedBrandLanguages])]}
+              disabled={busy}
+            />
             {[
               [
                 "Основные данные",
@@ -315,7 +329,6 @@ export function GeneralForm({
                   "rights",
                   "audience",
                   "markets",
-                  "languages",
                   "owner",
                 ],
               ],
@@ -374,12 +387,14 @@ export function GeneralForm({
               true,
             )}
             <div className="two">
-              {input(
-                "locales",
-                "Локали через запятую",
-                item?.locales?.join(", ") || "ru-RU",
-                true,
-              )}
+              <LocalePicker
+                title="Языки приложения"
+                value={appLocales}
+                onChange={setAppLocales}
+                codes={[...new Set([...playLocales, ...(item?.locales || [])])]}
+                disabled={busy}
+                required
+              />
               {input("category", "Категория", item?.category)}
               {input("owner_name", "Ответственный", item?.owner_name)}
               {input("markets", "Рынки приложения", item?.markets)}
@@ -435,6 +450,9 @@ export function GeneralForm({
                   onChange={(e) => setUploadApp(e.target.value)}
                 >
                   <option value="">На уровне бренда</option>
+                  {uploadApp && item?.app_id === uploadApp && !apps.data?.items.some((entry) => entry.id === uploadApp) && (
+                    <option value={uploadApp}>{item.name}</option>
+                  )}
                   {apps.data?.items.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
@@ -453,14 +471,10 @@ export function GeneralForm({
               </Field>
             </div>
             {uploadApp && (
-              <Field title="Локализация изображения">
+              <Field title="Язык изображения">
                 <select key={uploadApp} name="locale" defaultValue="">
-                  <option value="">Для всех локалей</option>
-                  {apps.data?.items
-                    .find((a) => a.id === uploadApp)
-                    ?.locales.map((loc) => (
-                      <option key={loc}>{loc}</option>
-                    ))}
+                  <option value="">{tr("Для всех языков")}</option>
+                  <LocaleOptions codes={uploadLocales} />
                 </select>
               </Field>
             )}
@@ -605,16 +619,6 @@ export function GeneralForm({
               />
               Использовать документ
             </label>
-          </>
-        )}
-        {mode === "import" && (
-          <>
-            <Field title="Бренд">
-              <SelectEntity type="brands" name="brand_id" />
-            </Field>
-            <Field title="CSV с заголовком name,package,facts,locales">
-              <textarea name="csv" rows={8} required />
-            </Field>
           </>
         )}
         {mode === "invite" && (

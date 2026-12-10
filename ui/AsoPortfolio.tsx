@@ -5,6 +5,7 @@ import { type Context, type Entity, fileUrl, date, label } from "@/lib/client";
 import Generation from "./Generation";
 
 import { nlpState, percent } from "@/lib/aso-display";
+import { localeName } from "@/lib/locales";
 export default function AsoPortfolio({
   rows,
   ctx,
@@ -143,7 +144,7 @@ export default function AsoPortfolio({
                           {q.points} / {q.available}
                         </b>
                         <small>
-                          {r.latest_locale} · v{r.latest_version}
+                          {r.latest_locale && localeName(r.latest_locale)} · v{r.latest_version}
                           {q.issues.length || a?.mismatch
                             ? " · требуется проверка"
                             : ""}
@@ -160,7 +161,7 @@ export default function AsoPortfolio({
                         {r.generation.status === "running"
                           ? "Генерация"
                           : "В очереди"}{" "}
-                        · {r.generation.locale}
+                        · {localeName(r.generation.locale)}
                       </small>
                     )}
                   </td>

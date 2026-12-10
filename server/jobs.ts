@@ -26,7 +26,13 @@ import {
   type RequestData,
   type Provider,
 } from "./providers";
-import { imageFile } from "./storage";
+import { imageFile, bytes } from "./storage";
+import {
+  backdropPrompt,
+  composeMockups,
+  conceptPrompt,
+  frameInstruction,
+} from "./mockup";
 import { saveMaterial, report, bumpBrand } from "./materials";
 import { hash } from "./auth";
 export async function enqueue(t: Tx, a: Actor, raw: unknown) {
@@ -34,8 +40,12 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   const x = taskInput.parse(raw);
   await t`select id from organizations where id=${a.org_id} for update`;
   const [exists] =
-    await t`select id from jobs where org_id=${a.org_id} and request_key=${x.requestKey}`;
-  if (exists) return exists;
+    await t`select j.id,j.author,v.id is not null as visible from jobs j
+      left join visible_jobs v on v.id=j.id where j.org_id=${a.org_id} and j.request_key=${x.requestKey}`;
+  if (exists) {
+    check(exists.visible && exists.author === a.id, 409, "Не удалось повторить запуск задания");
+    return { id: exists.id };
+  }
   const [org] =
     await t`select daily_tasks from organizations where id=${a.org_id}`;
   const [used] =
@@ -44,10 +54,22 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   const cap = available.find((p) => p.provider === x.provider)!;
   const [job] =
     await t`insert into jobs(org_id,author,request_key,name) values(${a.org_id},${a.id},${x.requestKey},${x.types.join(" + ")}) returning id`;
+  const requestedLocales = x.addMissingLocales && x.locales
+    ? x.types.includes("metadata") ? x.locales : x.types.includes("mockup") ? x.locales.slice(0, 1) : []
+    : [];
   let n = 0;
   for (const appId of new Set(x.apps)) {
-    const app = await application(t, a, appId),
+    const app = await application(t, a, appId, requestedLocales.length > 0),
       b = await brand(t, a, app.brand_id);
+    const addedLocales = requestedLocales.filter((code) => !app.locales.includes(code));
+    if (addedLocales.length) {
+      const languages = [...app.locales, ...addedLocales];
+      check(languages.length <= 40, 422, "В карточке «" + app.name + "» можно сохранить до 40 языков");
+      await t`update applications set locales=${languages},updated_at=now()
+        where id=${app.id} and org_id=${a.org_id}`;
+      app.locales = languages;
+      await audit(t, a, "app.updated", app.name, { id: app.id, addedLocales });
+    }
     const docs =
       await t`select id,version,title,category,source,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category not in ('Гипотеза','Наблюдение') order by brand_id nulls last,title limit 5`;
     const auto =
@@ -97,20 +119,89 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         embedding = kind === "embedding",
         intent = kind === "intent-analysis",
         visualCheck = kind === "visual-check",
+        mockup = kind === "mockup",
         visual =
-          !text && !local && !analysis && !embedding && !intent && !visualCheck;
+          !text &&
+          !local &&
+          !analysis &&
+          !embedding &&
+          !intent &&
+          !visualCheck &&
+          !mockup;
       if (a.role === "designer")
         check(
-          visual || visualCheck || analysis || embedding,
+          visual || mockup || visualCheck || analysis || embedding,
           403,
           "Требуется роль ASO",
         );
       if (a.role === "aso")
         check(
-          !visual && !analysis && !visualCheck,
+          !visual && !mockup && !analysis && !visualCheck,
           403,
           "Требуется роль дизайнера",
         );
+      if (mockup) {
+        check(
+          cap?.image && cap.text,
+          409,
+          "Подключите провайдера с текстовой и графической моделью",
+        );
+        const panels = x.count;
+        check(panels >= 3 && panels <= 5, 422, "Выберите 3–5 слайдов");
+        const selectedScreens = [...new Set(x.screens)];
+        check(
+          selectedScreens.length === 0 || selectedScreens.length === panels,
+          422,
+          "Выберите по одному скриншоту на слайд или запустите концепт",
+        );
+        const chosen = await Promise.all(selectedScreens.map((id) => material(t, a, id)));
+        for (const m of chosen)
+          check(
+            m.brand_id === b.id && m.app_id === appId &&
+              m.kind === "screenshot" && m.payload.source === "upload" &&
+              m.payload.key && Number(m.payload.height) > Number(m.payload.width),
+            422,
+            "Нужны загруженные вертикальные скриншоты этого приложения",
+          );
+        check(
+          ++n <= 200 && used.n + n <= org.daily_tasks,
+          422,
+          "Превышен лимит заданий рабочего пространства",
+        );
+        const screens = chosen.map((m) => ({
+          id: m.id,
+          key: m.payload.key,
+          mime: m.payload.mime,
+          name: m.name,
+        }));
+        const loc = (x.locales || app.locales)[0];
+        check(app.locales.includes(loc), 422, "Добавьте локаль в приложение");
+        await t`insert into tasks(job_id,app_id,kind,input) values(${job.id},${appId},'mockup',${json({
+          kind: "mockup",
+          provider: x.provider,
+          model: cap.imageModel,
+          textModel: cap.textModel,
+          panels,
+          note: x.prompt,
+          facts: app.facts,
+          app: app.name,
+          brand: b.name,
+          locale: loc,
+          profile: {
+            style: b.profile.style,
+            colors: b.profile.colors,
+            tone: b.profile.tone,
+          },
+          screens,
+          refs: screens,
+          brandId: b.id,
+          brandVersion: b.version,
+          review: x.review,
+          reserveUSD: cap.reserveUSD,
+          rates: [cap.inputPrice, cap.outputPrice],
+        })})`;
+        continue;
+      }
       if (kind === "nlp")
         check(
           available.find((p) => p.provider === "nlp")?.connected,
@@ -214,6 +305,10 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             : cap.textModel;
         const keywords =
           await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status<>'disabled' order by priority desc limit 100`;
+        const objectMode = x.elements["Объекты"];
+        const objects = visual && x.objectDetails && objectMode && objectMode !== "auto"
+          ? { mode: objectMode, details: x.objectDetails }
+          : undefined;
         const prompt = JSON.stringify({
           task: kind,
           listingGuidance: text ? listingGuidance : undefined,
@@ -238,7 +333,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           guidance: x.prompt,
           brandStrength: x.strength,
           elements: x.elements,
+          objects,
           exportSize: [width, height],
+          frame: visual ? frameInstruction(kind, width, height) : undefined,
           knowledge: docs,
         });
         for (
@@ -263,11 +360,30 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   return { ...job, tasks: n };
 }
 export type JobInput = z.infer<typeof taskInput>;
+async function generateMockupPart(
+  request: RequestData,
+  key: string,
+  stage: string,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await generate(request, key);
+    } catch (error) {
+      if (!(error instanceof VendorError)) throw error;
+      if (attempt === 0 && [429, 502, 503, 504].includes(error.code)) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        continue;
+      }
+      throw new VendorError(error.code, stage);
+    }
+  }
+}
+
 export async function processOne() {
   const lease = randomUUID();
   await db`update tasks child set status='failed',error='Предыдущий этап не завершён' from tasks parent where child.depends_on=parent.id and child.status='queued' and parent.status in ('failed','cancelled')`;
   const [task] =
-    await db`with pick as(select c.id from tasks c where c.status='queued' and c.available_at<=now() and (c.depends_on is null or exists(select 1 from tasks p where p.id=c.depends_on and p.status='completed')) order by c.created_at,c.id for update skip locked limit 1) update tasks t set status='running',attempts=attempts+1,lease=${lease},lease_until=now()+interval '8 minutes' from pick where t.id=pick.id returning t.*`;
+    await db`with pick as(select c.id from tasks c where c.status='queued' and c.available_at<=now() and (c.depends_on is null or exists(select 1 from tasks p where p.id=c.depends_on and p.status='completed')) order by c.created_at,c.id for update skip locked limit 1) update tasks t set status='running',attempts=attempts+1,lease=${lease},lease_until=now()+case when t.kind='mockup' then interval '25 minutes' else interval '8 minutes' end from pick where t.id=pick.id returning t.*`;
   if (!task) return false;
   const start = Date.now();
   try {
@@ -291,6 +407,8 @@ export async function processOne() {
     );
     let vector: number[] | null = null;
     let payload: Record<string, unknown> = {},
+      pieces: { title: string; payload: Record<string, unknown> }[] | null =
+        null,
       usage: Record<string, unknown> | null = null,
       cacheKey = "",
       reservation = "";
@@ -329,6 +447,99 @@ export async function processOne() {
         cached: !!cachedReport,
         characters: cachedReport ? 0 : Array.from(m.payload.full).length,
       };
+    } else if (kind === "mockup") {
+      check(key, 409, "Ключ провайдера отсутствует");
+      reservation = await reserve(a.org_id, task.id, input.reserveUSD);
+      const count = Number(input.panels);
+      check(Number.isInteger(count) && count >= 3 && count <= 5, 422, "Нужны 3–5 слайдов");
+      const sourceScreens = input.screens || [];
+      check(sourceScreens.length === 0 || sourceScreens.length === count, 422, "Выберите по одному скриншоту на слайд");
+      const isConcept = sourceScreens.length === 0;
+      const direction = {
+        app: input.app,
+        brand: input.brand,
+        profile: input.profile,
+        note: input.note,
+      };
+      const request = {
+        provider: input.provider,
+        refs: [],
+        locale: input.locale || "",
+      };
+      const [copy, backdrop] = await Promise.all([
+        generateMockupPart({
+          ...request,
+          kind: "mockup-headlines",
+          model: input.textModel,
+          prompt: JSON.stringify({
+            ...direction,
+            facts: input.facts,
+            locale: input.locale,
+            panels: count,
+            screens: sourceScreens.map((screen: { name?: string }) => screen.name || ""),
+          }),
+          width: 64,
+          height: 64,
+        }, key, "надписи"),
+        generateMockupPart({
+          ...request,
+          kind: "mockup-background",
+          model: input.model,
+          prompt: backdropPrompt(direction),
+          width: 576 * count,
+          height: 1024,
+        }, key, "фон"),
+      ]);
+      check(backdrop.image, 422, "Модель не вернула общий фон");
+      const slides = (copy.data?.slides || []) as { title: string; focus: string }[];
+      check(
+        slides.length === count && new Set(slides.map((s) => s.title.toLocaleLowerCase())).size === count,
+        422,
+        "Модель не вернула отдельную надпись для каждого слайда",
+      );
+      const screens: { image: Buffer; usage: Record<string, unknown> | null }[] = [];
+      if (isConcept) {
+        for (let index = 0; index < count; index += 2) {
+          const pair = await Promise.all(slides.slice(index, index + 2).map(async (slide, offset) => {
+            const output = await generateMockupPart({
+              ...request,
+              kind: "mockup-concept",
+              model: input.model,
+              prompt: conceptPrompt({ ...direction, facts: input.facts, locale: request.locale, slide }),
+              width: 864,
+              height: 1536,
+            }, key, "экран " + (index + offset + 1));
+            check(output.image, 422, "Модель не вернула экран концепта");
+            return { image: output.image, usage: output.usage };
+          }));
+          screens.push(...pair);
+        }
+      } else {
+        for (const screen of sourceScreens)
+          screens.push({ image: await bytes(screen.key), usage: null });
+      }
+      pieces = [];
+      for await (const image of composeMockups(
+        backdrop.image,
+        slides.map((slide, index) => ({ title: slide.title, screen: screens[index].image })),
+        Number.parseInt(task.id[0], 16) % 2 === 1,
+      )) {
+        const index = pieces.length;
+        const title = slides[index].title;
+        pieces.push({
+          title,
+          payload: {
+            ...(await imageFile(a.org_id, image, "image/jpeg")),
+            source: "mockup",
+            seamless: true,
+            cutout: false,
+            title,
+            carousel: { id: task.id, position: index + 1, total: count, concept: isConcept },
+            screens: isConcept ? [] : [sourceScreens[index].id],
+          },
+        });
+      }
+      usage = { text: copy.usage, images: [backdrop.usage, ...(isConcept ? screens.map((s: { usage: unknown }) => s.usage) : [])] };
     } else if (kind !== "quality") {
       check(key, 409, "Ключ провайдера отсутствует");
       reservation = await reserve(a.org_id, task.id, input.reserveUSD);
@@ -401,6 +612,25 @@ export async function processOne() {
         });
         await bumpBrand(t, a, ref.brand_id);
         result = m.id;
+      } else if (pieces?.length) {
+        const app = await application(t, a, task.app_id);
+        let first = "";
+        for (const piece of pieces) {
+          const m = await saveMaterial(t, a, {
+            brandId: input.brandId,
+            appId: app.id,
+            brandVersion: input.brandVersion,
+            kind: "mockup",
+            name: app.name + " · " + piece.title,
+            locale: input.locale,
+            payload: piece.payload,
+            status: input.review ? "pending" : "generated",
+          });
+          if (!first) first = m.id;
+          for (const ref of piece.payload.screens as string[])
+            await t`insert into asset_usage values(${ref},'generation',${m.id},now()) on conflict do nothing`;
+        }
+        result = first;
       } else {
         const app = await application(t, a, task.app_id);
         if (
@@ -422,7 +652,9 @@ export async function processOne() {
           name:
             kind === "metadata"
               ? String(payload.title) || app.name
-              : app.name + " · " + kind,
+              : kind === "mockup"
+                ? app.name + " · " + String(input.title || kind)
+                : app.name + " · " + kind,
           locale: input.locale,
           payload,
           status: input.review ? "pending" : "generated",
@@ -431,21 +663,20 @@ export async function processOne() {
         for (const r of input.refs)
           await t`insert into asset_usage values(${r.id},'generation',${result},now()) on conflict do nothing`;
       }
-      const incoming =
-          usage?.prompt_tokens ??
-          usage?.input_tokens ??
-          usage?.promptTokenCount,
-        outgoing =
-          usage?.completion_tokens ??
-          usage?.output_tokens ??
-          usage?.candidatesTokenCount;
+      const calls = kind === "mockup" && usage
+        ? [usage.text, ...(usage.images as unknown[])]
+        : [usage];
+      const totals = calls.map((raw) => {
+        const counts = raw as Record<string, unknown> | null;
+        return [
+          counts?.prompt_tokens ?? counts?.input_tokens ?? counts?.promptTokenCount,
+          counts?.completion_tokens ?? counts?.output_tokens ?? counts?.candidatesTokenCount,
+        ];
+      });
       const [ri, ro] = input.rates;
       const estimated =
-        typeof incoming === "number" &&
-        typeof outgoing === "number" &&
-        ri != null &&
-        ro != null
-          ? (incoming * ri + outgoing * ro) / 1000000
+        ri != null && ro != null && totals.every(([i, o]) => typeof i === "number" && typeof o === "number")
+          ? totals.reduce((sum, [i, o]) => sum + (Number(i) * ri + Number(o) * ro) / 1000000, 0)
           : null;
       if (reservation && estimated !== null)
         await t`update billing_reservations set estimated=${estimated} where id=${reservation}`;
@@ -454,7 +685,7 @@ export async function processOne() {
     });
   } catch (e) {
     const retry =
-      e instanceof VendorError && e.code === 429 && task.attempts < 3;
+      e instanceof VendorError && e.code === 429 && task.kind !== "mockup" && task.attempts < 3;
     const msg =
       e instanceof VendorError
         ? e.message

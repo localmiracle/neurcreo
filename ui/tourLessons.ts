@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Action, Entity } from "@/lib/client";
 import { tr } from "@/lib/i18n";
+import { localeName } from "@/lib/locales";
 
 export type TourRenderer = (
   route: string,
@@ -120,10 +121,10 @@ export function tourLessons(app?: Entity): Lesson[] {
           instruction: (locales.length > 1
             ? tr("В поле локализации выберите {locale}.")
             : tr("Откройте редактор для локали {locale}.")
-          ).replace("{locale}", nextLocale),
+          ).replace("{locale}", localeName(nextLocale)),
           outcome: tr(
             "Открыта версия для {locale}. У неё свои название, краткое и полное описания.",
-          ).replace("{locale}", nextLocale),
+          ).replace("{locale}", localeName(nextLocale)),
           exercise: {
             kind: "navigate",
             destination: base + "/aso/" + nextLocale,

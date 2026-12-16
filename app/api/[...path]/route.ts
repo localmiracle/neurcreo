@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { publishListing } from "@/server/play";
 import { z, ZodError } from "zod";
 import { db, scoped, check, Problem, material, audit, json } from "@/server/db";
@@ -154,6 +155,14 @@ async function handle(req: Request, context: Ctx) {
     }
     const a = await actor(req);
     if (post) await limit("write:" + a.id, 180);
+    if (!post && path === "batch-template") {
+      const template = await readFile("docs/BATCH_APP_IMPORT_AI.md", "utf8");
+      return new Response(template, { headers: {
+        "Content-Type":"text/markdown; charset=utf-8",
+        "Content-Disposition":'attachment; filename="BATCH_APP_IMPORT_AI.md"',
+        "Cache-Control":"private, no-store",
+      }});
+    }
     if (!post && path === "file") {
       const m = await scoped(a, (t) =>
         material(t, a, id.parse(url.searchParams.get("id"))),

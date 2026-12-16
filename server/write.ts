@@ -1,3 +1,4 @@
+import { isTemporaryPackage, temporaryPackagePattern } from "../lib/listing-options";
 import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import { put } from "./storage";
@@ -156,22 +157,26 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
   if (path === "applications") {
     permit(a, roles.manage);
     const x = appInput.parse(body);
-    await brand(t, a, x.brand_id);
+    const b = await brand(t, a, x.brand_id);
     let row;
     if (x.id) {
-      const prev = await application(t, a, x.id);
-      check(
-        prev.brand_id === x.brand_id,
-        422,
-        "Бренд существующего приложения закреплён",
-      );
+      const prev = await application(t, a, x.id, true);
+      if (prev.brand_id !== x.brand_id) {
+        const [busy] = await t`select 1 from tasks where app_id=${x.id} and status in ('queued','running') limit 1`;
+        check(!busy,409,"Дождитесь завершения заданий приложения перед сменой бренда.");
+        await audit(t,a,"app.brand.changed",x.name,{id:x.id,from:prev.brand_id,to:x.brand_id});
+      }
       [row] =
-        await t`update applications set owner_name=${x.owner_name},markets=${x.markets},creative_notes=${x.creative_notes},semantic_notes=${x.semantic_notes},name=${x.name},package=${x.package},facts=${x.facts},category=${x.category},locales=${x.locales},status=${x.status},updated_at=now() where id=${x.id} returning *`;
+        await t`update applications set brand_id=${x.brand_id},owner_name=${x.owner_name},markets=${x.markets},creative_notes=${x.creative_notes},semantic_notes=${x.semantic_notes},name=${x.name},package=${x.package},facts=${x.facts},category=${x.category},locales=${x.locales},status=${x.status},updated_at=now() where id=${x.id} returning *`;
+      if (prev.brand_id !== x.brand_id) {
+        await t`update materials set brand_id=${x.brand_id},brand_version=${b.version} where org_id=${a.org_id} and app_id=${x.id}`;
+      }
     } else
       [row] =
         await t`insert into applications(org_id,brand_id,name,package,facts,category,locales,status,owner_name,markets,creative_notes,semantic_notes) values(${a.org_id},${x.brand_id},${x.name},${x.package},${x.facts},${x.category},${x.locales},${x.status},${x.owner_name},${x.markets},${x.creative_notes},${x.semantic_notes}) returning *`;
     await audit(t, a, x.id ? "app.updated" : "app.created", x.name, {
       id: row.id,
+      brand_id: row.brand_id,
     });
     return row;
   }
@@ -216,7 +221,7 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
           });
         }
         check(!byPackage || byPackage.brand_id === owner.id, 409, "Строка " + row.line + ": package ID уже относится к другому бренду");
-        const matches = byPackage ? [] : await t`select * from visible_applications where org_id=${a.org_id} and brand_id=${owner.id} and lower(name)=lower(${row.name}) and (${!row.package} or starts_with(package,${batchPackagePrefix})) limit 2`;
+        const matches = byPackage ? [] : await t`select * from visible_applications where org_id=${a.org_id} and brand_id=${owner.id} and lower(name)=lower(${row.name}) and (${!row.package} or package ~ ${temporaryPackagePattern}) limit 2`;
         check(matches.length <= 1, 422, "Строка " + row.line + ": укажите package ID, есть приложения с таким названием");
         let app = byPackage || matches[0];
         if (!app) {
@@ -230,7 +235,7 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
           created++;
         } else {
           const fillFacts = app.facts === batchMissingFacts && row.facts;
-          const placeholder = String(app.package).startsWith(batchPackagePrefix);
+          const placeholder = isTemporaryPackage(app.package);
           const replacePackage = placeholder && row.package;
           const combinedLocales = x.locales
             ? [...new Set<string>([...app.locales, ...rowLocales])]
@@ -353,7 +358,7 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
       .parse(body);
     permit(a, roles.operate);
     for (const key of [...new Set(x.ids)].sort()) {
-      await t`select id from materials where org_id=${a.org_id} and id=${key} for update`;
+      await t`select id from materials where org_id=${a.org_id} and id=${key} and studio_brand_visible(brand_id) for update`;
       const m = await material(t, a, key);
       if (
         x.decision === "approved" ||
@@ -431,6 +436,10 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
       "Нет доступа",
     );
     if (x.action === "retry") {
+      const [moved] = await t`select 1 from tasks k join visible_applications ap on ap.id=k.app_id
+        where k.job_id=${x.id} and k.status='failed' and ap.org_id=${a.org_id}
+          and k.input->>'brandId'<>ap.brand_id::text limit 1`;
+      check(!moved,409,"Бренд изменился. Создайте новое задание для текущего бренда.");
       const changes =
         await t`update tasks set status='queued',error=null,finished_at=null,available_at=now() where job_id=${x.id} and status='failed' and attempts<5 returning id`;
       check(changes.length, 409, "Доступных для повтора задач нет");
@@ -576,6 +585,26 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
   if (path === "play-preview") {
     permit(a, roles.manage);
     return playPreview(t, a, z.object({ app_id: id }).parse(body).app_id);
+  }
+  if (path === "delete-materials") {
+    permit(a, roles.visual);
+    const x = z
+      .object({ ids: z.array(id).min(1).max(40) })
+      .parse(body);
+    let count = 0;
+    for (const key of [...new Set(x.ids)].sort()) {
+      await t`select id from materials where org_id=${a.org_id} and id=${key} and studio_brand_visible(brand_id) for update`;
+      const m = await material(t, a, key);
+      check(m.kind !== "metadata", 422, "Текстовые версии через удаление креативов не снимаются");
+      await t`update materials set deleted_at=now() where id=${m.id} and deleted_at is null`;
+      await audit(t, a, "material.deleted", m.name, {
+        id: m.id,
+        kind: m.kind,
+        app_id: m.app_id,
+      });
+      count += 1;
+    }
+    return { count };
   }
   throw new Problem(404, "Маршрут не найден");
 }

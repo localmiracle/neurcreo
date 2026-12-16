@@ -25,7 +25,7 @@ export function ExportOptions() {
         <select name="scope">
           <option value="approved">{tr("Только утверждённые")}</option>
           <option value="draft">
-            {tr("Последние версии с маркировкой DRAFT")}
+            {tr("Референсы (последние версии)")}
           </option>
         </select>
       </Field>
@@ -117,7 +117,7 @@ export const profileFields: Record<string, string> = {
   tone: "Тон коммуникации",
   keywords: "Ключевые фразы",
   excluded: "Исключённые фразы",
-  intents: "Пользовательские сценарии",
+  intents: "Намерения пользователя",
   claims: "Ограничения утверждений",
   examples: "Примеры метаданных",
 };
@@ -149,7 +149,7 @@ export function GeneralForm({
     [files, setFiles] = useState<File[]>([]),
     [body, setBody] = useState(item?.body || ""),
     [uploadInfo, setUploadInfo] = useState("");
-  const [appLocales, setAppLocales] = useState(item?.locales || ["ru-RU"]);
+  const [appLocales, setAppLocales] = useState(item?.locales || ["en-US"]);
   const [brandLanguages, setBrandLanguages] = useState<string[] | null>(null);
   const savedBrandLanguages = brandLanguageEntries(item?.profile?.languages);
   const apps = useLoad<Page>(
@@ -185,7 +185,7 @@ export function GeneralForm({
         result = await api("applications", {
           ...v,
           id: item?.id || undefined,
-          brand_id: item?.id ? item.brand_id : v.brand_id,
+          brand_id: v.brand_id,
           locales: appLocales,
         });
       if (mode === "knowledge")
@@ -367,15 +367,11 @@ export function GeneralForm({
             {input("name", "Название приложения", item?.name, true)}
             <div className="two">
               <Field title="Бренд">
-                {item?.id ? (
-                  <input value={item.brand || item.brand_id} disabled />
-                ) : (
-                  <SelectEntity
-                    type="brands"
-                    name="brand_id"
-                    defaultValue={item?.brand_id}
-                  />
-                )}
+                <SelectEntity
+                  type="brands"
+                  name="brand_id"
+                  defaultValue={item?.brand_id}
+                />
               </Field>
               {input("package", "Package name", item?.package, true)}
             </div>

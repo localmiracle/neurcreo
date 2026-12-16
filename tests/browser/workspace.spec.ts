@@ -50,7 +50,8 @@ test("Тестовый сотрудник создаёт комплект и э�
   await page
     .getByLabel("Подтверждённые функции приложения")
     .fill("Поиск книг по названию");
-  await page.getByRole("combobox", { name: "Языки приложения" }).selectOption("en-US");
+  await expect(page.getByRole("list", { name: "Выбранные языки" })).toContainText("Английский");
+  await page.getByRole("combobox", { name: "Языки приложения" }).selectOption("ru-RU");
   await expect(page.getByRole("list", { name: "Выбранные языки" })).toContainText("Английский");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
   await expect(
@@ -78,7 +79,7 @@ test("Тестовый сотрудник создаёт комплект и э�
   await languages.selectOption("en-US");
   await expect(generation.getByRole("list", { name: "Выбранные языки" })).toContainText("Португальский");
   const getApp = async () => (await page.request.get("/api/application?app=" + appId)).json();
-  expect((await getApp()).locales).toEqual(["ru-RU", "en-US"]);
+  expect((await getApp()).locales).toEqual(["en-US", "ru-RU"]);
   const submitted = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/jobs"),
   );
@@ -88,8 +89,8 @@ test("Тестовый сотрудник создаёт комплект и э�
   const job = await response.json();
   const tasks = await (await page.request.get("/api/tasks?job=" + job.id)).json();
   expect(tasks.items.map((row: { input: { locale: string } }) => row.input.locale).sort()).toEqual(["en-US", "pt-BR"]);
-  expect((await getApp()).locales).toEqual(["ru-RU", "en-US", "pt-BR"]);
-  await expect(page).toHaveURL(/#automation$/);
+  expect((await getApp()).locales).toEqual(["en-US", "ru-RU", "pt-BR"]);
+  await expect(page).toHaveURL(new RegExp("#application/" + appId + "/aso"));
   await page.goto("/#application/" + appId + "/aso/ru-RU");
   await page
     .getByLabel("Название", { exact: false })
@@ -111,7 +112,7 @@ test("Тестовый сотрудник создаёт комплект и э�
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
   await page.getByRole("button", { name: "Экспорт", exact: true }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Скачать", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Скачать", exact: true }).click();
   expect((await download).suggestedFilename()).toContain(".zip");
   await page.getByRole("button", { name: "Сменить тему" }).click();
   await page.reload();
@@ -238,7 +239,10 @@ test("Изображение, редактор, доступ к файлу и р
   const body = (await queued).postDataJSON();
   expect(body.elements.Объекты).toBe("required");
   expect(body.objectDetails).toBe("Две золотые монеты в правом углу");
-  await expect(page).toHaveURL(/#automation$/);
+  expect(body.obscureBrandMark).toBe(false);
+  expect(body.appStubStyle).toBe(false);
+  expect(body.creativeTextLocale).toBe("en-US");
+  await expect(page).toHaveURL(new RegExp("#application/" + app.id + "/creative"));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   for (const [path, heading] of [

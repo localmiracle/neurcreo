@@ -1,3 +1,4 @@
+import { jobDetails } from "./job-details";
 import { productionAnalytics } from "./analytics";
 import {
   Problem,
@@ -35,6 +36,7 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
     status = params.get("status") || "";
   if (appId) id.parse(appId);
   if (brandId) id.parse(brandId);
+  if (path === "job-details") return jobDetails(t, a, id.parse(params.get("job")), params.get("edit") === "1");
   if (path === "me") {
     const orgs =
       await t`select o.id,o.name,m.role from members m join organizations o on o.id=m.org_id where m.id=${a.id} order by o.name`;
@@ -131,14 +133,49 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
     const locale = params.get("locale") || "";
     const set = params.has("set") ? id.parse(params.get("set")) : "";
     rows =
-      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata')) and (${!locale} or m.locale=${locale}) and (${!set} or m.payload #>> '{carousel,id}'= ${set}) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc,m.version desc,m.id desc limit ${size + 1} offset ${offset}`;
+      await t`select m.*,b.name brand,ap.name app from visible_materials m join visible_brands b on b.id=m.brand_id left join visible_applications ap on ap.id=m.app_id where m.org_id=${org} and (${!appId} or m.app_id=${appId}) and (${!brandId} or m.brand_id=${brandId}) and (${!kind} or m.kind=${kind} or (${kind === "visual"} and m.kind<>'metadata') or (${kind === "screens"} and m.kind in ('mockup','screenshot')) or (${kind === "brand-assets"} and m.app_id is null and m.kind in ('reference','icon','banner','logo'))) and (${!locale} or m.locale=${locale}) and (${!set} or m.payload #>> '{carousel,id}'= ${set}) and (${!status} or m.status=${status}) and (m.name ilike ${search} or b.name ilike ${search} or ap.name ilike ${search} or m.payload->>'tags' ilike ${search}) order by m.created_at desc,m.version desc,m.id desc limit ${size + 1} offset ${offset}`;
   } else if (path === "jobs")
     rows =
-      await t`select j.*,count(k.id)::int total,count(*) filter(where k.status='completed')::int done,count(*) filter(where k.status='failed')::int failed,count(*) filter(where k.status='cancelled')::int cancelled,count(*) filter(where k.status='running')::int running from visible_jobs j join tasks k on k.job_id=j.id where j.org_id=${org} group by j.id,j.org_id,j.author,j.name,j.request_key,j.created_at order by j.created_at desc limit ${size + 1} offset ${offset}`;
+      await t`with recent as materialized (
+        select j.* from visible_jobs j where j.org_id=${org}
+        order by j.created_at desc,j.id desc limit ${size + 1} offset ${offset}
+      )
+      select j.*,stats.*,images.preview_count,images.previews,ap.name app
+      from recent j cross join lateral (
+        select count(distinct k.app_id)::int app_count,count(*)::int total,
+          count(*) filter(where k.status='completed')::int done,
+          count(*) filter(where k.status='failed')::int failed,
+          (array_agg(k.error order by k.finished_at desc nulls last,k.created_at desc)
+            filter(where k.status='failed' and nullif(btrim(k.error),'') is not null))[1] as error,
+          count(*) filter(where k.status='cancelled')::int cancelled,
+          count(*) filter(where k.status='running')::int running,
+          (array_agg(k.app_id order by k.created_at,k.id) filter(where k.app_id is not null))[1] as app_id
+        from tasks k where k.job_id=j.id
+      ) stats cross join lateral (
+        select count(*)::int preview_count,
+          coalesce((array_agg(image_id order by created_at,id,pos,image_id))[1:${params.get("compact")==="1" ? 9 : 1000}], '{}') previews
+        from (
+          select k.id,k.created_at,k.result_id image_id,0 pos from tasks k
+          join visible_materials m on m.id=k.result_id and m.app_id=k.app_id and m.org_id=${org}
+          where k.job_id=j.id and k.status='completed' and k.result_id is not null
+            and k.kind in ('icon','banner','screenshot','square','portrait','landscape','custom','background','character','logo')
+          union all
+          select k.id,k.created_at,m.id image_id,(m.payload#>>'{carousel,position}')::int pos
+          from tasks k join visible_materials m on m.org_id=${org} and m.app_id=k.app_id
+            and m.kind='mockup' and m.payload#>>'{carousel,id}'=k.id::text
+          where k.job_id=j.id and k.status='completed' and k.kind='mockup'
+        ) files
+      ) images
+      left join visible_applications ap on ap.id=stats.app_id and ap.org_id=j.org_id
+      where stats.total>0 order by j.created_at desc,j.id desc`;
   else if (path === "tasks") {
     const job = id.parse(params.get("job"));
     rows =
-      await t`select k.*,coalesce(ap.name,b.name) app from tasks k join visible_jobs j on j.id=k.job_id left join visible_applications ap on ap.id=k.app_id left join visible_brands b on b.id=k.reference_brand where j.org_id=${org} and j.id=${job} order by k.created_at,k.id limit ${size + 1} offset ${offset}`;
+      await t`select k.*,coalesce(ap.name,b.name) app,
+        (k.result_id is not null and not exists(select 1 from visible_materials m where m.org_id=j.org_id and m.id=k.result_id)) result_missing,
+        exists(select 1 from visible_materials m where m.org_id=j.org_id and m.id=k.result_id
+          and m.payload->>'key' is not null and m.payload->>'preview' is not null) as has_preview
+        from tasks k join visible_jobs j on j.id=k.job_id left join visible_applications ap on ap.id=k.app_id left join visible_brands b on b.id=k.reference_brand where j.org_id=${org} and j.id=${job} order by k.created_at,k.id limit ${size + 1} offset ${offset}`;
   } else if (path === "knowledge")
     rows =
       await t`select * from visible_knowledge where org_id=${org} and (title ilike ${search} or body ilike ${search}) order by title limit ${size + 1} offset ${offset}`;
@@ -181,6 +218,7 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
     return {
       ...m,
       app: app?.name,
+      package: app?.package,
       reviews,
       versions,
       usage,

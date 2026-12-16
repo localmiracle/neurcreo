@@ -1,3 +1,4 @@
+import { ageNote, isTemporaryPackage, packageCount, withoutNotice, withNotice } from "../lib/listing-options";
 import { listingGuidance } from "../lib/aso-guidance";
 import { embed } from "./embeddings";
 import { reserve } from "./budget";
@@ -57,9 +58,12 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   const requestedLocales = x.addMissingLocales && x.locales
     ? x.types.includes("metadata") ? x.locales : x.types.includes("mockup") ? x.locales.slice(0, 1) : []
     : [];
+  const needsImages = x.types.some(kind =>
+    !["metadata","quality","nlp","embedding","intent-analysis","visual-check","mockup"].includes(kind));
+  const useAuto = needsImages && x.useBrandRefs && !x.refs.length;
   let n = 0;
   for (const appId of new Set(x.apps)) {
-    const app = await application(t, a, appId, requestedLocales.length > 0),
+    const app = await application(t, a, appId, true),
       b = await brand(t, a, app.brand_id);
     const addedLocales = requestedLocales.filter((code) => !app.locales.includes(code));
     if (addedLocales.length) {
@@ -72,9 +76,13 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
     }
     const docs =
       await t`select id,version,title,category,source,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category not in ('Гипотеза','Наблюдение') order by brand_id nulls last,title limit 5`;
-    const auto =
+    const autoRefs = !useAuto ? [] :
       await t`select * from (select distinct on(series) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and kind='reference' order by series,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`;
-    const selected = x.refs.length
+    const autoBrandAssets = useAuto && !autoRefs.length
+      ? await t`select * from (select distinct on(kind) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and app_id is null and kind in ('icon','banner','logo') order by kind,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by case kind when 'icon' then 0 when 'logo' then 1 else 2 end, coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`
+      : [];
+    const auto = autoRefs.length ? autoRefs : autoBrandAssets;
+    const selected = needsImages && x.refs.length
       ? await Promise.all(x.refs.map((id) => material(t, a, id)))
       : x.useBrandRefs
         ? auto
@@ -85,6 +93,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           r.kind !== "metadata" &&
           r.payload.enabled !== false &&
           (r.kind === "reference" ||
+            r.kind === "icon" ||
+            r.kind === "banner" ||
+            r.kind === "logo" ||
             r.status === "approved" ||
             r.app_id === appId),
         422,
@@ -297,6 +308,8 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           source?.kind === "metadata" && source.locale === loc
             ? source
             : previous;
+        if (text && x.field !== "all")
+          check(exact,422,"Сначала создайте полное описание для " + loc + " или выберите все поля.");
         const [width, height] = presetSizes[kind] || [x.width, x.height];
         const model = embedding
           ? cap.embeddingModel
@@ -304,14 +317,91 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             ? cap.imageModel
             : cap.textModel;
         const keywords =
-          await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status<>'disabled' order by priority desc limit 100`;
+          await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status='active' order by priority desc limit 100`;
         const objectMode = x.elements["Объекты"];
         const objects = visual && x.objectDetails && objectMode && objectMode !== "auto"
           ? { mode: objectMode, details: x.objectDetails }
           : undefined;
+        const maskPercent = Math.min(90, Math.max(20, x.brandMaskPercent || 55));
+        const brandMasking =
+          visual && x.obscureBrandMark
+            ? {
+                enabled: true,
+                coveragePercent: maskPercent,
+                intensity:
+                  maskPercent >= 70
+                    ? "very-heavy"
+                    : maskPercent >= 45
+                      ? "heavy"
+                      : "moderate",
+                instruction:
+                  "Brand-mark masking is required for EVERY brand appearance in the frame. Keep the real brand wordmark or logo recognizable to a human, but cover about " +
+                  maskPercent +
+                  "% of each mark with dense atmospheric overlays: thick smoke, blue or brand-colored fire/plasma, liquid splash, sparks, embers or glowing particles that cut across letterforms. Target coverage is approximately " +
+                  maskPercent +
+                  " percent of the mark area—not much less and not a full wipe. This applies to the main logo AND any secondary logos on clothing, jerseys, shirts, caps, balls, stadium boards, banners or props—no clean unmodified trademark print on apparel. Break clean edges of every lockup. Do not leave a crisp brand mark anywhere in the image. Do not invent a substitute mark. Prefer the supplied brand reference for the real logo shape.",
+              }
+            : undefined;
+        const stubPercent = Math.min(100, Math.max(20, x.appStubPercent || 70));
+        const appStub = visual
+          ? x.appStubStyle
+            ? {
+                enabled: true,
+                strengthPercent: stubPercent,
+                intensity:
+                  stubPercent >= 75
+                    ? "strong"
+                    : stubPercent >= 45
+                      ? "medium"
+                      : "light",
+                instruction:
+                  stubPercent < 45
+                    ? "Apply a LIGHT casual-game store stub at about " +
+                      stubPercent +
+                      "% strength. Keep the frame mostly a normal brand creative. Add only subtle diegetic game hints (a small level chip, thin progress accent, or soft UI frame)—no dense puzzle board, no dominant fictional title card. Brand and scene stay primary. If brandMasking is also enabled, apply that masking."
+                    : stubPercent < 75
+                      ? "Apply a MEDIUM casual-game store stub at about " +
+                        stubPercent +
+                        "% strength. Mix a real store creative with clear game-app cues: invent a short fictional game title and integrate moderate HUD (level, moves, progress) without covering the whole scene. First impression should feel partly like a game listing, partly like branded promo. If brandMasking is also enabled, apply that masking."
+                      : "Apply a STRONG casual-game store stub at about " +
+                        stubPercent +
+                        "% strength. Render the creative as a store stub / cover for a casual mobile game, not as a plain betting promo. Compose a finished feature graphic or icon that looks like a real puzzle, arcade or idle game: invent a short fictional game title, add diegetic UI chrome (level, moves, objectives, progress bar, gauges, HUD panels, tile/gear board) integrated into the scene. Sports action and brand colors may remain, but the overall first impression must read as a game app listing. Keep any brand marks secondary and, if brandMasking is also enabled, apply that masking. Do not make the frame look like a clean sportsbook ad with only athletes and a giant brand wordmark.",
+              }
+            : {
+                enabled: false,
+                instruction:
+                  "Do NOT render a casual-game store stub. Forbidden unless the user guidance explicitly asks for them: fictional game title cards, match-3 or gear puzzle boards, LEVEL/MOVES counters, HINT/HAMMER/shop buttons, coin wallets, progress bars, gauges, or other fake mobile-game HUD chrome. Deliver a normal store creative for the brand and scene only.",
+              }
+          : undefined;
+        const creativeText =
+          visual
+            ? x.creativeTextLocale === "none"
+              ? {
+                  locale: "none",
+                  instruction:
+                    "Do not render readable marketing slogans, HUD labels or UI words. Prefer icons, numbers and abstract shapes only. Brand wordmarks follow brandMasking rules if enabled.",
+                }
+              : {
+                  locale: x.creativeTextLocale,
+                  instruction:
+                    "All readable text painted in the image—slogans, game title, HUD labels, buttons, scoreboards—must be written in locale " +
+                    x.creativeTextLocale +
+                    " only. Do not mix other languages. Keep brand names as proper nouns.",
+                }
+            : undefined;
+        const writesFull = text && (x.field === "all" || x.field === "full");
+        const disclaimer = writesFull && x.addDisclaimer ? x.disclaimerText || ageNote(loc) : "";
+        const description = writesFull ? {
+          packageId: isTemporaryPackage(app.package) ? null : app.package,
+          minOccurrences: isTemporaryPackage(app.package) ? 0 : 2,
+          maxBodyLength: 4000 - (disclaimer ? Array.from(disclaimer).length + 2 : 0),
+        } : undefined;
         const prompt = JSON.stringify({
           task: kind,
           listingGuidance: text ? listingGuidance : undefined,
+          userIntents: text ? [...new Set([b.profile.intents, x.userIntents]
+            .filter(Boolean).map(goal => goal.trim()).filter(Boolean))] : undefined,
+          description,
           keywords,
           locale: loc,
           app: app.name,
@@ -332,6 +422,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             source?.kind === "metadata" ? source.payload : undefined,
           guidance: x.prompt,
           brandStrength: x.strength,
+          brandMasking,
+          appStub,
+          creativeText,
           elements: x.elements,
           objects,
           exportSize: [width, height],
@@ -349,13 +442,17 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             "Превышен лимит заданий рабочего пространства",
           );
           const [created] =
-            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: source?.kind === "metadata" ? source.payload : exact?.payload, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 2 : 1, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
       }
     }
   }
+  // Persist one validated form per batch. A repeat always gets a new request key.
+  const jobSettings = taskInput.omit({ requestKey: true }).parse(x);
+  await t`update tasks set input=input || ${json({jobSettings})}
+    where id=(select id from tasks where job_id=${job.id} order by id limit 1)`;
   await audit(t, a, "job.queued", job.id, { tasks: n });
   return { ...job, tasks: n };
 }
@@ -644,6 +741,22 @@ export async function processOne() {
             [input.field]: payload[input.field],
             clarifications: payload.clarifications || [],
           };
+        if (kind === "metadata" && input.description) {
+          const key = input.description.packageId;
+          const generated = String(payload.full || "").trim();
+          const body = withoutNotice(generated, input.disclaimer || "");
+          check(!/studio\.neurcreo\.draft\.p[a-f0-9]{24}/.test(generated + (input.disclaimer || "")),
+            422, "Описание содержит временный идентификатор. Уточните package ID приложения.");
+          check(!key || packageCount(body, key) >= input.description.minOccurrences, 422,
+            "В полном описании меньше двух упоминаний «" + key + "». Проверьте package ID и задание для модели.");
+          const full = withNotice(body, input.disclaimer || "");
+          check(Array.from(full).length <= 4000, 422, "Описание с дисклеймером превышает 4000 символов. Сократите текст.");
+          payload = { ...payload, full };
+          if (!key) payload.clarifications = [
+            "Уточните package ID приложения и добавьте его дважды в полное описание.",
+            ...((payload.clarifications || []) as string[]),
+          ].slice(0,30);
+        }
         const m = await saveMaterial(t, a, {
           brandId: input.brandId,
           appId: app.id,

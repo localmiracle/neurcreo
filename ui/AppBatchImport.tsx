@@ -5,6 +5,7 @@ import { Upload } from "lucide-react";
 import { api, nav, type Context, type Entity } from "@/lib/client";
 import { Field, Modal } from "./common";
 import { SelectEntity } from "./Forms";
+import DescriptionFields, { descriptionOptions } from "./DescriptionFields";
 import Generation from "./Generation";
 import LocalePicker from "./LocalePicker";
 
@@ -16,7 +17,18 @@ const materials = [
 ] as const;
 type Material = (typeof materials)[number]["type"];
 
+const examplePlaceholder = `[
+  {
+    "name": "Chicken Road: Flame Strike",
+    "brand": "Chicken Road",
+    "package": "com.flamegold.doublestrike",
+    "facts": "Огненная лава, расплавленная арена, золотой страйк",
+    "locales": "en-US"
+  }
+]`;
+
 export default function AppBatchImport({ ctx, close }: { ctx: Context; close: () => void }) {
+  const [description,setDescription] = useState(() => descriptionOptions());
   const [input, setInput] = useState("");
   const [fileName, setFileName] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -43,7 +55,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     try {
       if (mode === "generate") {
         if (!provider || !types.length) return;
-        const generation = { types, provider: provider.provider };
+        const generation = { types, provider: provider.provider, ...(hasText && description) };
         const fingerprint = JSON.stringify({ ...data, generation });
         if (attempt.current?.fingerprint !== fingerprint)
           attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
@@ -77,7 +89,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         ctx={ctx}
         close={close}
         selectedRows={result.apps}
-        initialSelection={{ apps: result.apps.map((app) => app.id), types, locales }}
+        initialSelection={{ ...description, apps: result.apps.map((app) => app.id), types, locales }}
         batchNotice={result.missingFacts > 0
           ? "В " + result.missingFacts + " карточках пока нет фактов о функциях. Добавьте их для предметного описания."
           : undefined}
@@ -85,12 +97,12 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     );
 
   return (
-    <Modal title="Добавить приложения списком" close={close}>
+    <Modal title="Добавить приложения списком" close={close} wide>
       <form className="form-body batch-form" onSubmit={submit} aria-busy={!!pending}>
         <Field title="Список приложений">
           <textarea
             name="input"
-            rows={7}
+            rows={10}
             maxLength={200000}
             autoComplete="off"
             required
@@ -102,7 +114,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
               setInput(event.target.value);
               setFileName("");
             }}
-            placeholder={"Coin Volcano\nSwiss Casino\nRainbet"}
+            placeholder={examplePlaceholder}
           />
         </Field>
         <div className="batch-input-options">
@@ -113,7 +125,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
               aria-label="Загрузить файл"
               type="file"
               name="batch_file"
-              accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+              accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/tab-separated-values,text/plain"
               disabled={!!pending}
               onChange={async (event) => {
                 const file = event.currentTarget.files?.[0];
@@ -138,8 +150,14 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
               }}
             />
           </label>
-          <span className="muted" id="batch-input-help">По одному названию в строке. До 40 за запуск.</span>
+          <span className="muted" id="batch-input-help">
+            JSON, таблица или названия построчно. До 40 за запуск с генерацией.
+          </span>
         </div>
+        <p className="muted">
+          Для каждого приложения укажите название, бренд, package ID и тему.{" "}
+          <a href="/api/batch-template" download="BATCH_APP_IMPORT_AI.md">Скачать шаблон для AI</a>
+        </p>
         <fieldset className="batch-materials" disabled={!!pending}>
           <legend>Что подготовить</legend>
           <div className="chips">
@@ -158,6 +176,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
             ))}
           </div>
         </fieldset>
+        {hasText && <DescriptionFields value={description} change={setDescription}/>}
         <LocalePicker
           title="Языки карточек и описаний"
           value={locales}
@@ -178,8 +197,14 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         </div>
         <details className="batch-advanced">
           <summary>Дополнительно</summary>
-          <p className="muted">Можно вставить таблицу из Excel или Google Sheets. Для загрузки подходят CSV, TSV и TXT.</p>
-          <p>Заголовки таблицы: «Название», «Бренд», «Package ID», «Факты», «Локали». Обязателен только столбец «Название». Для новых карточек без языка используется русский.</p>
+          <p className="muted">
+            Вставьте JSON-массив или таблицу из Excel / Google Sheets. Файлы: JSON, CSV, TSV, TXT.
+          </p>
+          <p>
+            Заголовки таблицы: «Название», «Бренд», «Package ID», «Тема»/«Факты», «Локали».
+            В JSON — поля <code>name</code>, <code>brand</code>, <code>package</code>, <code>facts</code>, <code>locales</code>.
+            Без языка в строке для новой карточки используется <code>en-US</code>.
+          </p>
           <fieldset disabled={!!pending}>
             <Field title="Общий бренд">
               <SelectEntity type="brands" name="brand_id" required={false} blank="Определить по списку" />

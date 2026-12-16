@@ -1,18 +1,29 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Layers3, ArrowUpRight } from "lucide-react";
+import { Layers3, ArrowUpRight, Download, Trash2 } from "lucide-react";
 import {
   type Context,
   type Entity,
   type Page,
   useLoad,
+  api,
   fileUrl,
   label,
   date,
 } from "@/lib/client";
-import { Panel, Empty, Loading, Badge, Field, Pager } from "./common";
+import { Panel, Empty, Loading, Badge, Field, Pager, Modal } from "./common";
+import { roles } from "@/lib/roles";
 import Generation from "./Generation";
+import { creativeFiles, downloadCreatives } from "@/lib/creative-files";
 type Carousel = { id: string; position: number; total: number; concept: boolean };
+type GalleryFilter = "visual" | "icon" | "banner" | "screens";
+
+const galleryFilters: { id: GalleryFilter; title: string }[] = [
+  { id: "visual", title: "Все" },
+  { id: "icon", title: "Иконка" },
+  { id: "banner", title: "Баннер" },
+  { id: "screens", title: "Скрины" },
+];
 
 export default function CreativeWorkbench({
   app,
@@ -23,9 +34,17 @@ export default function CreativeWorkbench({
   ctx: Context;
   seriesId?: string;
 }) {
+  const canDelete = roles.visual.includes(ctx.me.user.role);
+  const [removing, setRemoving] = useState(false);
+  const [received, setReceived] = useState(0);
   const [page, setPage] = useState(1),
+    [filter, setFilter] = useState<GalleryFilter>("visual"),
     [focus, setFocus] = useState(""),
     [compare, setCompare] = useState(""),
+    [preview, setPreview] = useState(false),
+    [selected, setSelected] = useState<string[]>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
     [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), 8000);
@@ -35,16 +54,78 @@ export default function CreativeWorkbench({
   const studioLink = "#application/" + app.id + "/creative";
   const positionOf = (r: Entity) => (r.payload.carousel as Carousel).position;
   const st = useLoad<Page>(
-    seriesId ? setPath + encodeURIComponent(seriesId) : "materials?app=" + app.id + "&kind=visual&page=" + page,
+    seriesId
+      ? setPath + encodeURIComponent(seriesId)
+      : "materials?app=" + app.id + "&kind=" + filter + "&page=" + page,
     ctx.revision + tick,
   );
+
+  function applyFilter(next: GalleryFilter) {
+    setError("");
+    setFilter(next);
+    setPage(1);
+    setFocus("");
+    setCompare("");
+    setSelected([]);
+  }
   const rows = st.data?.items || [];
   const sorted = seriesId ? [...rows].sort((a, b) => positionOf(a) - positionOf(b)) : rows;
   const current = sorted.find((r) => r.id === focus) || sorted[0];
   const other = sorted.find((r) => r.id === compare && r.id !== current?.id);
   const carousel = current?.payload.carousel as Carousel | undefined;
-  const set = useLoad<Page>(carousel && !seriesId ? setPath + carousel.id : null, ctx.revision + tick);
-  const slides = seriesId ? sorted : [...(set.data?.items || [])].sort((a, b) => positionOf(a) - positionOf(b));
+  const ids = sorted.map((r) => r.id);
+  const picked = selected.filter((id) => ids.includes(id));
+  const allPicked = ids.length > 0 && picked.length === ids.length;
+
+  function toggle(id: string) {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  function toggleAll() {
+    setSelected(allPicked ? [] : ids);
+  }
+
+  const files = creativeFiles(sorted.map(r => ({
+    id: r.id, name: r.name, kind: r.kind, mime: String(r.payload.mime), app: app.name, package: app.package,
+  })));
+  const currentFile = files.find(item => item.id === current?.id)?.file;
+  async function deleteIds(keys: string[]) {
+    if (!keys.length || !canDelete || busy) return;
+    if (!window.confirm(keys.length === 1 ? "Удалить этот креатив?" : "Удалить выбранные креативы ("+keys.length+")?")) return;
+    setBusy(true);
+    setRemoving(true);
+    setError("");
+    try {
+      await api("delete-materials",{ids:keys});
+      setSelected(prev=>prev.filter(id=>!keys.includes(id)));
+      if (keys.includes(focus)) setFocus("");
+      if (keys.includes(compare)) setCompare("");
+      setPreview(false);
+      if(keys.length === rows.length && page>1) setPage(n=>n-1);
+      ctx.refresh();
+      ctx.notify(keys.length === 1 ? "Креатив удалён" : "Удалено креативов · "+keys.length);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setBusy(false); setRemoving(false); }
+  }
+
+  async function downloadPicked() {
+    const items = files.filter(r => picked.includes(r.id));
+    if (!items.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      setReceived(0);
+      await downloadCreatives(items, (app.package || app.name) + "-creatives",false,undefined,setReceived);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="workbench">
       <aside>
@@ -64,62 +145,133 @@ export default function CreativeWorkbench({
       </aside>
       <Panel title="Галерея результатов" tourAnchor="gallery">
         {seriesId && <a className="mockup-return" href={studioLink}>Все креативы</a>}
+        {!seriesId && (
+          <div className="gallery-filters chips" role="group" aria-label="Фильтр материалов">
+            {galleryFilters.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={filter === f.id}
+                onClick={() => applyFilter(f.id)}
+              >
+                {f.title}
+              </button>
+            ))}
+          </div>
+        )}
         {!st.data ? (
           <Loading error={st.error} />
         ) : !rows.length ? (
           <Empty
             title={seriesId ? "Серия недоступна" : "Здесь появятся креативы"}
-            text={seriesId ? "Проверьте ссылку и рабочее пространство." : "Настройте генерацию или загрузите исходное изображение."}
+            text={
+              seriesId
+                ? "Проверьте ссылку и рабочее пространство."
+                : filter === "visual"
+                  ? "Настройте генерацию или загрузите исходное изображение."
+                  : "В этом фильтре пока нет материалов."
+            }
           />
         ) : (
           <div className="work-gallery">
-            {carousel && (
-              <figure className="mockup-series">
-                <figcaption>
-                  <span>{carousel.concept ? "Концепт серии" : "Серия скриншотов"} · {carousel.total} слайдов</span>
-                  {!seriesId && <a href={studioLink + "/" + carousel.id}>Открыть серию</a>}
-                </figcaption>
-                {set.error && <p role="alert">{set.error}</p>}
-                {!seriesId && !set.data && !set.error && <p role="status">Загружаем серию…</p>}
-                <div className="mockup-series-strip" style={{ gridTemplateColumns: `repeat(${carousel.total}, minmax(0, 1fr))` }}>
-                  {slides.map((slide) => (
-                    <a key={slide.id} href={fileUrl(slide.id)} target="_blank" rel="noreferrer" aria-label={`Слайд ${positionOf(slide)}: ${slide.payload.title}`}>
-                      <img src={fileUrl(slide.id, true)} alt="" width={180} height={320} />
-                    </a>
-                  ))}
-                </div>
-              </figure>
+            {carousel && !seriesId && (
+              <p className="gallery-series-link">
+                <a href={studioLink + "/" + carousel.id}>
+                  Открыть серию скриншотов · {carousel.total} слайдов
+                </a>
+              </p>
             )}
-            <a href={fileUrl(current.id)} target="_blank" rel="noreferrer">
-              <img src={fileUrl(current.id)} alt={current.name} />
-            </a>
+            <div className="gallery-toolbar">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allPicked}
+                  onChange={toggleAll}
+                />
+                Выбрать все
+              </label>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!picked.length || busy}
+                  onClick={() => void downloadPicked()}
+                >
+                  <Download size={14} />
+                  {busy && !removing
+                    ? (received === picked.length ? "Готовим…" : received + " / " + picked.length)
+                    : picked.length
+                      ? "Скачать " + picked.length
+                      : "Скачать"}
+                </button>
+                {canDelete && <button className="gallery-remove" type="button" disabled={busy || !picked.length}
+                  onClick={()=>void deleteIds(picked)}>
+                  <Trash2 size={14}/>{removing ? "Удаляем…" : picked.length ? "Удалить "+picked.length : "Удалить"}
+                </button>}
+              </div>
+            </div>
+            {error && <p role="alert" className="alert">{error}</p>}
+            <ul className="gallery-list">
+              {sorted.map((r) => (
+                <li
+                  key={r.id}
+                  className={r.id === current?.id ? "chosen" : ""}
+                >
+                  <label className="gallery-check">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(r.id)}
+                      onChange={() => toggle(r.id)}
+                      aria-label={"Выбрать " + r.name}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="preview-open"
+                    onClick={() => {
+                      setFocus(r.id);
+                      setPreview(true);
+                    }}
+                    aria-label={"Открыть превью: " + r.name}
+                  >
+                    <img
+                      src={fileUrl(r.id)}
+                      alt={r.name}
+                      loading="lazy"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className="gallery-item-meta"
+                    onClick={() => setFocus(r.id)}
+                  >
+                    <b>{r.name}</b>
+                    <small>
+                      {label(r.kind)} ·{" "}
+                      {String(r.payload.width)} × {String(r.payload.height)} · v
+                      {r.version}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
             {other && (
               <div className="compare-box">
                 <small>Сравнение · {other.name}</small>
                 <img src={fileUrl(other.id)} alt={other.name} />
               </div>
             )}
-            <div className="gallery-strip">
-              {sorted.map((r) => (
-                <button
-                  className={r.id === current.id ? "chosen" : ""}
-                  key={r.id}
-                  aria-label={r.name}
-                  onClick={() => setFocus(r.id)}
-                >
-                  <img src={fileUrl(r.id, true)} alt={r.name} loading="lazy" />
-                </button>
-              ))}
-            </div>
           </div>
         )}
         {!seriesId && <Pager
           page={page}
           more={!!st.data?.more}
           set={(n) => {
+            setError("");
             setPage(n);
             setFocus("");
             setCompare("");
+            setSelected([]);
           }}
         />}
       </Panel>
@@ -160,10 +312,29 @@ export default function CreativeWorkbench({
                 </select>
               </Field>
             )}
+            <div className="actions">
+              {["png", "jpeg", "webp"].map((v) => (
+                <a
+                  className="button"
+                  key={v}
+                  download={currentFile?.replace(/\.[^.]+$/, "." + (v === "jpeg" ? "jpg" : v))}
+                  href={fileUrl(current.id) + "&format=" + v}
+                >
+                  <Download size={13} />
+                  {v.toUpperCase()}
+                </a>
+              ))}
+            </div>
+            <button onClick={() => setPreview(true)}>
+              Открыть превью
+            </button>
             <button onClick={() => ctx.action("detail", current)}>
               <ArrowUpRight size={14} />
               Открыть версию
             </button>
+            {canDelete && <button type="button" disabled={busy} onClick={()=>void deleteIds([current.id])}>
+              <Trash2 size={14}/>Удалить креатив
+            </button>}
             {ctx.me.user.role !== "viewer" && (
               <button onClick={() => ctx.action("variation", current)}>
                 Создать вариацию
@@ -177,6 +348,30 @@ export default function CreativeWorkbench({
           </div>
         )}
       </Panel>
+      {preview && current && (
+        <Modal
+          title={current.name}
+          close={() => setPreview(false)}
+          lightbox
+        >
+          <div className="lightbox-body">
+            <img src={fileUrl(current.id)} alt={current.name} />
+            <div className="actions">
+              {["png", "jpeg", "webp"].map((v) => (
+                <a
+                  className="button"
+                  key={v}
+                  download={currentFile?.replace(/\.[^.]+$/, "." + (v === "jpeg" ? "jpg" : v))}
+                  href={fileUrl(current.id) + "&format=" + v}
+                >
+                  <Download size={13} />
+                  {v.toUpperCase()}
+                </a>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

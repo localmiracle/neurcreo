@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 test("Описания и баннеры для всей партии запускаются из одной формы", async ({ page }) => {
@@ -25,6 +26,18 @@ test("Описания и баннеры для всей партии запус
   await expect(list).toBeVisible();
   await expect(run).toBeDisabled();
   await expect(dialog.getByRole("button", { name: "Только добавить" })).toBeHidden();
+  const [template]=await Promise.all([page.waitForEvent("download"),dialog.getByRole("link",{name:"Скачать шаблон для AI"}).click()]);
+  expect(template.suggestedFilename()).toBe("BATCH_APP_IMPORT_AI.md");
+  expect(await template.failure()).toBeNull();
+  const json=JSON.stringify([{name:"TEST Карта",brand:"TEST Снаряжение",package:"test.batch.map",facts:"Карта"}]);
+  await dialog.getByLabel("Загрузить файл").setInputFiles({name:"apps.json",mimeType:"application/json",buffer:Buffer.from(json)});
+  await expect(list).toHaveValue(json);
+  for (const [width,height] of [[1920,1080],[1440,900],[1280,800],[1024,768],[390,844]]) {
+    await page.setViewportSize({width,height});
+    expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    if(process.env.MOCKUP_CAPTURES) await page.screenshot({path:path.join(process.env.MOCKUP_CAPTURES,"json-"+width+".png")});
+  }
+  await page.setViewportSize({width:1440,height:900});
   const content = "Название\tБренд\tPackage ID\tФакты\tЛокали\n" +
     "TEST Карта\tTEST Снаряжение\ttest.batch.map\tОтображение маршрутов\tru-RU\n" +
     "TEST Каталог\tTEST Библиотека\ttest.batch.books\tПоиск книг\tru-RU";
@@ -44,6 +57,8 @@ test("Описания и баннеры для всей партии запус
   await icons.focus();
   await icons.press("Space");
   await expect(icons).not.toBeChecked();
+  await dialog.getByLabel(/Намерения пользователя/).fill("Найти по названию");
+  await dialog.getByRole("checkbox",{name:"Добавить дисклеймер 18+"}).check();
   const queued = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/import-apps"),
   );
@@ -54,7 +69,15 @@ test("Описания и баннеры для всей партии запус
   expect(job.tasks).toBe(6);
   const details = await page.request.get("/api/tasks?job=" + job.id);
   expect(details.ok()).toBe(true);
-  const taskLocales = (await details.json()).items
+  const rows = (await details.json()).items;
+  for (const task of rows) {
+    if (task.kind === "metadata") {
+      expect(JSON.parse(task.input.prompt).userIntents).toContain("Найти по названию");
+      expect(task.input.disclaimer).toBe(task.input.locale==="en-US" ? "18+. For adults only." : "18+. Solo para adultos.");
+      expect(task.input.description.minOccurrences).toBe(2);
+    } else expect(task.input.disclaimer).toBeUndefined();
+  }
+  const taskLocales = rows
     .filter((task: { kind: string }) => task.kind === "metadata")
     .map((task: { input: { locale: string } }) => task.input.locale);
   expect(taskLocales.sort()).toEqual(["en-US", "en-US", "es-419", "es-419"]);

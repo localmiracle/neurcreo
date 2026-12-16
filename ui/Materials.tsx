@@ -1,4 +1,7 @@
 "use client";
+import { creativeName } from "@/lib/creative-files";
+import { ageNote, isTemporaryPackage, packageCount, withNotice, withoutNotice } from "@/lib/listing-options";
+import { tr } from "@/lib/i18n";
 import CreativeWorkbench from "./CreativeWorkbench";
 import { roles } from "@/lib/roles";
 import { percent } from "@/lib/aso-display";
@@ -12,6 +15,7 @@ import {
   Save,
   ScanLine,
   Send,
+  Trash2,
   WandSparkles,
 } from "lucide-react";
 import {
@@ -492,7 +496,7 @@ export function MaterialDetail({
                     <a
                       className="button"
                       key={v}
-                      download={m.name + "." + v}
+                      download={m.package ? creativeName(m.kind, m.package, Math.max(1,m.version || 1), v === "jpeg" ? "jpg" : v) : m.name + "." + v}
                       href={fileUrl(m.id) + "&format=" + v}
                     >
                       <Download size={13} />
@@ -604,6 +608,27 @@ export function MaterialDetail({
                         Сделать референсом
                       </button>
                     )}
+                  {roles.visual.includes(role) && (
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        if (busy || !window.confirm("Удалить этот креатив?")) return;
+                        setBusy(true);
+                        try {
+                          await api("delete-materials", { ids: [m.id] });
+                          close();
+                          ctx.notify("Креатив удалён");
+                          ctx.refresh();
+                          nav(m.app_id ? "application/" + m.app_id + "/creative" : "assets");
+                        } catch (e) {
+                          setError((e as Error).message);
+                        } finally { setBusy(false); }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      Удалить
+                    </button>
+                  )}
                 </>
               )}
               {roles.manage.includes(role) &&
@@ -784,6 +809,10 @@ export function MetadataEditor({
     [saved, setSaved] = useState<Entity | undefined>(initial),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const packageId = app.package && !isTemporaryPackage(app.package) ? app.package : "";
+  const notice = ageNote(loc);
+  const hasNotice = withoutNotice(full,notice) !== full.trimEnd();
+  const mentions = packageCount(full,packageId);
   const questions: string[] = Array.isArray(saved?.payload.clarifications)
     ? saved.payload.clarifications.filter(
         (q): q is string => typeof q === "string",
@@ -856,9 +885,21 @@ export function MetadataEditor({
             />
             <small className={Array.from(v).length > max ? "error-text" : ""}>
               {Array.from(v).length} / {max}
+              {max === 4000 && packageId && (
+                <span className="package-count" data-ready={mentions >= 2}> · {tr("Упоминания")} <bdi translate="no">{packageId}</bdi> · {mentions} / 2{mentions >= 2 && <Check size={13} aria-label={tr("Готово")}/>}</span>
+              )}
             </small>
           </Field>
         ))}
+        {!packageId && <small className="muted">{tr("Укажите package ID в карточке")}</small>}
+        {mayWrite && (
+          <label className="check">
+            <input type="checkbox" checked={hasNotice}
+              onChange={event => setFull(event.target.checked ? withNotice(full, notice)
+                : withoutNotice(full,notice))}/>
+            {tr("Добавить дисклеймер 18+")}
+          </label>
+        )}
         {questions.length > 0 && (
           <fieldset className="clarifications">
             <legend>Уточнение фактов</legend>

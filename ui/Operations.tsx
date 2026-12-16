@@ -1,7 +1,7 @@
 "use client";
 import MemberAccess from "./MemberAccess";
 import { useState, useEffect, type FormEvent } from "react";
-import { FileDown, KeyRound, Play, Plus, RotateCcw } from "lucide-react";
+import { FileDown, KeyRound, Play, Plus, RotateCcw, Images } from "lucide-react";
 import {
   type Context,
   type Entity,
@@ -14,6 +14,8 @@ import {
   label,
   jobStatus,
   date,
+  nav,
+  fileUrl,
 } from "@/lib/client";
 import {
   Modal,
@@ -27,6 +29,9 @@ import {
 } from "./common";
 import { Trend } from "./Dashboard";
 import Generation from "./Generation";
+import { JobResults, type JobAction } from "./JobResults";
+import { roles } from "@/lib/roles";
+import { tr } from "@/lib/i18n";
 import { LocaleOptions } from "./LocalePicker";
 import { dataOf, SelectEntity } from "./Forms";
 export function Automation({ ctx }: { ctx: Context }) {
@@ -36,12 +41,20 @@ export function Automation({ ctx }: { ctx: Context }) {
     [job, setJob] = useState(""),
     [generate, setGenerate] = useState(false),
     [preset, setPreset] = useState<Entity>(),
+    [result, setResult] = useState<JobAction | null>(null),
     [error, setError] = useState("");
   useEffect(() => {
-    const t = setInterval(() => setTick((x) => x + 1), 5000);
-    return () => clearInterval(t);
+    const refresh = () => {
+      if (!document.hidden) setTick(x => x+1);
+    };
+    const t = setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange",refresh);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange",refresh);
+    };
   }, []);
-  const st = useLoad<Page>("jobs?page=" + page, tick + ctx.revision),
+  const st = useLoad<Page>("jobs?page=" + page + "&compact=1", tick + ctx.revision),
     tasks = useLoad<Page>(
       job ? "tasks?job=" + job + "&page=" + taskPage : null,
       tick + ctx.revision,
@@ -97,55 +110,151 @@ export function Automation({ ctx }: { ctx: Context }) {
             text="Здесь появятся задачи генерации и проверок, в том числе после закрытия вкладки."
           />
         ) : (
-          <div className="table-scroll">
-            <table>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={tr("Очередь заданий")}>
+            <table className="jobs-table">
               <thead>
                 <tr>
-                  {["Задание", "Создано", "Готово", "Статус", "Действия"].map(
-                    (h) => (
-                      <th key={h}>{h}</th>
-                    ),
-                  )}
+                  {[
+                    "Задание",
+                    "Превью",
+                    "Создано",
+                    "Готово",
+                    "Статус",
+                    "Действия",
+                  ].map((h) => (
+                    <th key={h} scope="col">{tr(h)}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {st.data.items.map((j) => (
-                  <tr key={j.id}>
-                    <td>
-                      <button
-                        className="link"
-                        onClick={() => {
-                          setJob(j.id);
-                          setTaskPage(1);
-                        }}
-                      >
-                        {j.name.split(" + ").map(label).join(" + ")}
-                      </button>
-                    </td>
-                    <td>{date(j.created_at)}</td>
-                    <td>
-                      {j.done} / {j.total}
-                    </td>
-                    <td>
-                      <Badge value={jobStatus(j)} />
-                    </td>
-                    <td>
-                      <div className="actions">
-                        {j.failed > 0 && (
-                          <button onClick={() => act(j.id, "retry")}>
-                            <RotateCcw size={13} />
-                            Повторить
-                          </button>
+                {st.data.items.map((j) => {
+                  const previews = j.previews || [];
+                  const shown = previews.slice(0, 8);
+                  const more = (j.preview_count ?? previews.length) - shown.length;
+                  const destination = previews.length ? "creative" : "aso";
+                  const canOpen = j.done > 0 && j.app_id && (previews.length || j.name.split(" + ").some(k => ["metadata","quality","nlp"].includes(k)));
+                  const title = j.name.split(" + ").map(label).join(" + ");
+                  return (
+                    <tr key={j.id}>
+                      <td>
+                        <button
+                          className="link"
+                          onClick={() => {
+                            setJob(j.id);
+                            setTaskPage(1);
+                          }}
+                        >
+                          {title}
+                        </button>
+                        {j.app && <small className="job-app-name" title={j.app}>
+                          <bdi>{j.app}</bdi>
+                          {(j.app_count || 0) > 1 && <span>+{(j.app_count || 1)-1}</span>}
+                        </small>}
+                      </td>
+                      <td>
+                        {shown.length ? (
+                          <div className="job-previews">
+                            {shown.map((id, index) => (
+                              <button
+                                key={id}
+                                type="button"
+                                className="job-preview"
+                                aria-label={tr("Открыть превью") + " " + (index + 1) + " · " + title}
+                                title={tr("Открыть превью")}
+                                onClick={() =>
+                                  setResult({ job: j.id, mode: "preview", image: id })
+                                }
+                              >
+                                <img
+                                  src={fileUrl(id, true)}
+                                  alt="" width="40" height="40"
+                                  loading="lazy"
+                                />
+                              </button>
+                            ))}
+                            {more > 0 && (
+                              <button className="job-preview-more" aria-label={tr("Все изображения")}
+                                onClick={() => setResult({job:j.id,mode:"preview",image:previews[8]})}>+{more}</button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="muted">—</span>
                         )}
-                        {j.total > j.done + j.failed + j.cancelled && (
-                          <button onClick={() => act(j.id, "cancel")}>
-                            Отменить
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>{date(j.created_at)}</td>
+                      <td>
+                        {j.done} / {j.total}
+                      </td>
+                      <td>
+                        <div className="job-status-cell">
+                          <Badge value={jobStatus(j)} />
+                          {j.failed > 0 && j.error && (
+                            <p className="job-error" title={j.error}>
+                              {j.error}
+                            </p>
+                          )}
+                          {j.failed > 0 && !j.error && (
+                            <button
+                              type="button"
+                              className="link job-error-link"
+                              onClick={() => {
+                                setJob(j.id);
+                                setTaskPage(1);
+                              }}
+                            >
+                              Смотреть причину
+                            </button>
+                          )}
+                          {j.failed > 1 && j.error && (
+                            <button
+                              type="button"
+                              className="link job-error-link"
+                              onClick={() => {
+                                setJob(j.id);
+                                setTaskPage(1);
+                              }}
+                            >
+                              Ещё ошибки · {j.failed}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="actions job-actions">
+                          {!!canOpen && (
+                            <button onClick={() => {
+                              if ((j.app_count || 0) > 1) setResult({ job:j.id,mode:"apps", destination });
+                              else (ctx.navigate ?? nav)("application/" + j.app_id + "/" + destination);
+                            }}>
+                              <Images size={14} />{tr(destination === "creative" ? "Галерея" : "Метаданные")}
+                            </button>
+                          )}
+                          {j.app_id && roles.operate.includes(ctx.me.user.role) &&
+                            !["embedding","intent-analysis","visual-check","reference-analysis"].includes(j.name) && (
+                            <button onClick={() => setResult({ job:j.id,mode:"repeat" })}>
+                              <RotateCcw size={14}/>{tr("Повторить")}
+                            </button>
+                          )}
+                          {!!previews.length && (
+                            <button onClick={() => setResult({job:j.id, mode:"download"})}>
+                              <FileDown size={14}/>{tr("Скачать")}
+                            </button>
+                          )}
+                          {j.failed > 0 && roles.operate.includes(ctx.me.user.role) && (
+                            <button onClick={() => act(j.id, "retry")}>
+                              <RotateCcw size={13} />{tr("Повторить ошибки")}
+                            </button>
+                          )}
+                          {roles.operate.includes(ctx.me.user.role) && j.total > j.done + j.failed + j.cancelled && (
+                            <button onClick={() => act(j.id, "cancel")}>
+                              Отменить
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -176,23 +285,55 @@ export function Automation({ ctx }: { ctx: Context }) {
                   <small>
                     Попыток {t.attempts} · {date(t.created_at)}
                   </small>
+                  {t.has_preview && t.result_id && (
+                    <button
+                      type="button"
+                      className="job-preview task-preview"
+                      aria-label={tr("Открыть превью") + " · " + t.app + " · " + label(t.kind)}
+                      onClick={() =>
+                        setResult({ job, mode: "preview", image: t.result_id })
+                      }
+                    >
+                      <img
+                        src={fileUrl(t.result_id, true)}
+                        alt=""
+                        loading="lazy"
+                      />
+                    </button>
+                  )}
                   <pre>
                     {JSON.stringify(
-                      { parameters: t.input, usage: t.usage },
+                      { parameters: {...t.input,jobSettings:undefined}, usage: t.usage },
                       null,
                       2,
                     )}
                   </pre>
-                  {t.result_id && (
-                    <button
-                      onClick={() => {
-                        setJob("");
-                        ctx.action("detail", { id: t.result_id } as Entity);
-                      }}
-                    >
-                      Открыть результат
-                    </button>
-                  )}
+                  <div className="actions">
+                    {t.app_id && !t.result_missing && t.status === "completed" && (
+                      <button
+                        onClick={() => {
+                          setJob("");
+                          (ctx.navigate ?? nav)(
+                            "application/" + t.app_id + (t.has_preview ? "/creative" : "/aso"),
+                          );
+                        }}
+                      >
+                        <Images size={13} />
+                        {tr(t.has_preview ? "Галерея" : "Метаданные")}
+                      </button>
+                    )}
+                    {t.result_missing && <small>{tr("Результат недоступен")}</small>}
+                    {t.result_id && !t.result_missing && (
+                      <button
+                        onClick={() => {
+                          setJob("");
+                          ctx.action("detail", { id: t.result_id } as Entity);
+                        }}
+                      >
+                        Открыть результат
+                      </button>
+                    )}
+                  </div>
                 </details>
               ))
             )}
@@ -204,6 +345,7 @@ export function Automation({ ctx }: { ctx: Context }) {
           </div>
         </Modal>
       )}
+      {result && <JobResults key={result.job + result.mode} action={result} completed={st.data?.items.find(row => row.id === result.job)?.done} ctx={ctx} close={() => setResult(null)}/>}
     </>
   );
 }
@@ -500,13 +642,13 @@ export function Settings({ ctx }: { ctx: Context }) {
                         fields: listing.published,
                       });
                       ctx.refresh();
-                      ctx.notify("Черновик сохранён");
+                      ctx.notify(tr("Референс сохранён"));
                     } catch (e) {
                       setError((e as Error).message);
                     }
                   }}
                 >
-                  Импортировать как черновик
+                  {tr("Импортировать как референс")}
                 </button>
                 <div className="actions">
                   {[

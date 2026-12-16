@@ -116,6 +116,10 @@ before(async () => {
         usage: { input_tokens: 4, output_tokens: 6 },
       });
     }
+    if (target.endsWith("/images/generations")) {
+      assert.equal(JSON.parse(String(init?.body)).n,1);
+      return Response.json({data:[{b64_json:png.toString("base64")}],usage:{input_tokens:4,output_tokens:6}});
+    }
     if (target.endsWith("/images/edits")) {
       assert.ok(init?.body instanceof FormData);
       assert.ok((init.body as FormData).getAll("image[]").length > 0);
@@ -124,11 +128,17 @@ before(async () => {
         usage: { input_tokens: 4, output_tokens: 6 },
       });
     }
-    if (target.endsWith("/chat/completions"))
+    if (target.endsWith("/chat/completions")) {
+      const body = JSON.parse(String(init?.body));
+      const prompt = JSON.parse(body.messages[1].content);
+      const phrase = prompt.description?.packageId;
+      const full = !phrase || prompt.guidance === "TEST_missing" ? text.full
+        : phrase + " помогает выбрать книгу. " + text.full + " Вернитесь в " + phrase + ".";
       return Response.json({
-        choices: [{ message: { content: JSON.stringify(text) } }],
+        choices: [{ message: { content: JSON.stringify({...text,full}) } }],
         usage: { prompt_tokens: 4, completion_tokens: 5 },
       });
+    }
     throw new Error("Unexpected fixture URL");
   };
 });
@@ -211,26 +221,109 @@ test("Отсутствие ключа, точный snapshot, очередь, в
   const x = params(["icon", "banner"], {
     count: 2,
     refs: [refId],
+    obscureBrandMark: true,
+    appStubStyle: true,
+    creativeTextLocale: "en-US",
     elements: { Объекты: "required" },
     objectDetails: "Золотые монеты на переднем плане",
   });
   const j = await go("jobs", x);
   assert.equal((await go("jobs", x)).id, j.id);
+  const { scoped } = await import("../server/db");
+  const loadJob = (user: Parameters<typeof scoped>[0], edit = false) => scoped(user, t =>
+    read(t, user, "job-details", new URL("http://test?job=" + j.id + (edit ? "&edit=1" : ""))));
+  const copied = await loadJob(actor,true) as {settings: Record<string,unknown>; recovered: boolean};
+  assert.equal(copied.recovered, false);
+  assert.equal(copied.settings.requestKey, undefined);
+  const originals=(copied as unknown as {originals: {id:string;payload:Record<string,unknown>}[]}).originals;
+  assert.equal(originals[0].id,refId);
+  assert.equal(originals[0].payload.key,undefined);
+  assert.equal(copied.settings.objectDetails,"Золотые монеты на переднем плане");
+  assert.equal(copied.settings.count,2);
+  assert.deepEqual(copied.settings.refs,[refId]);
+  for (const user of [other, { ...actor,brand_scope:[] }]) {
+    await assert.rejects(loadJob(user), /недоступно/);
+    await assert.rejects(loadJob(user,true), /недоступно/);
+  }
+  await assert.rejects(loadJob({...actor,role:"viewer"},true), /Недостаточно/);
   for (let i = 0; i < 4; i++) assert.ok(await processOne());
+  const pack = await loadJob(actor) as { images: {id:string}[] };
+  assert.equal(new Set(pack.images.map(r=>r.id)).size,4);
+  await db`update tasks set input=input-'jobSettings' where job_id=${j.id}`;
+  const legacy = await loadJob(actor,true) as typeof copied;
+  assert.ok(legacy.recovered);
+  assert.equal(legacy.settings.count,2);
+  assert.equal(legacy.settings.objectDetails,"Золотые монеты на переднем плане");
   const rows =
     await db`select m.*,k.input,k.usage from tasks k join materials m on m.id=k.result_id where job_id=${j.id}`;
   assert.equal(rows.length, 4);
   for (const m of rows) {
     assert.equal(m.input.refs[0].id, refId);
-    assert.deepEqual(JSON.parse(m.input.prompt).objects, {
+    const prompt = JSON.parse(m.input.prompt);
+    assert.deepEqual(prompt.objects, {
       mode: "required",
       details: "Золотые монеты на переднем плане",
     });
+    assert.equal(prompt.brandMasking.enabled, true);
+    assert.equal(prompt.brandMasking.coveragePercent, 55);
+    assert.equal(prompt.brandMasking.intensity, "heavy");
+    assert.match(prompt.brandMasking.instruction, /55%|dense/i);
+    assert.equal(prompt.appStub.enabled, true);
+    assert.equal(prompt.appStub.strengthPercent, 70);
+    assert.equal(prompt.appStub.intensity, "medium");
+    assert.match(prompt.appStub.instruction, /70%|HUD|stub|game/i);
+    assert.equal(prompt.creativeText.locale, "en-US");
+    assert.match(prompt.creativeText.instruction, /en-US/);
     assert.equal(m.brand_version, 3);
     assert.ok(m.usage.estimatedUSD > 0);
     assert.equal(m.payload.width, m.kind === "icon" ? 512 : 1024);
   }
+  {
+    const off = await go(
+      "jobs",
+      params(["icon"], {
+        refs: [refId],
+        appStubStyle: false,
+        requestKey: randomUUID(),
+      }),
+    );
+    const [task] = await db`select input from tasks where job_id=${off.id}`;
+    const offPrompt = JSON.parse(task.input.prompt);
+    assert.equal(offPrompt.appStub.enabled, false);
+    assert.match(
+      offPrompt.appStub.instruction,
+      /Do NOT|Forbidden|fake mobile-game HUD/i,
+    );
+    await db`update tasks set status='cancelled' where job_id=${off.id}`;
+  }
   icon = rows.find((r) => r.kind === "icon")!.id;
+  await db`update materials set payload = jsonb_set(payload,'{enabled}','false'::jsonb)
+    where brand_id=${brandId} and kind='reference'`;
+  const brandIconForm = new FormData();
+  brandIconForm.set("brand_id", brandId);
+  brandIconForm.set("kind", "icon");
+  brandIconForm.set("name", "TEST brand mark");
+  brandIconForm.set("role", "logo");
+  brandIconForm.set(
+    "file",
+    new Blob([new Uint8Array(png)], { type: "image/png" }),
+    "brand-mark.png",
+  );
+  const brandIcon = await db.begin((t) => upload(t, actor, brandIconForm));
+  const autoJob = await go(
+    "jobs",
+    params(["icon"], {
+      useBrandRefs: true,
+      refs: [],
+      requestKey: randomUUID(),
+    }),
+  );
+  const [autoTask] =
+    await db`select input from tasks where job_id=${autoJob.id}`;
+  assert.equal(autoTask.input.refs[0].id, brandIcon.id);
+  await db`update tasks set status='cancelled' where job_id=${autoJob.id}`;
+  await db`update materials set payload = jsonb_set(payload,'{enabled}','true'::jsonb)
+    where brand_id=${brandId} and kind='reference'`;
 });
 test("Локализация, контроль ошибок и частичный сбой пакета", async () => {
   const j = await go(
@@ -253,8 +346,22 @@ test("Локализация, контроль ошибок и частичны�
   assert.equal(rows.length, 4);
   listingId = rows.find((r) => r.app_id === appId && r.locale === "ru-RU")!.id;
   assert.ok(rows.some((r) => r.locale === "en-US"));
+  // Compare identical copy while preserving distinct package IDs in generated listings.
+  await go("metadata", {app_id:second,locale:"ru-RU",fields:rows.find(r=>r.id===listingId)!.payload});
   const q = await go("recheck", { id: listingId });
   assert.equal(q.matches[0].exact, true);
+});
+test("Галерея не запрашивает миниатюры у текстовых результатов", async () => {
+  const { scoped } = await import("../server/db");
+  const tasks = await scoped(actor, (t) =>
+    read(t, actor, "tasks", new URL("http://test?job=" + jobId)),
+  ) as { items: { has_preview: boolean; result_id: string }[] };
+  assert.equal(tasks.items.length, 4);
+  assert.ok(tasks.items.every(t => t.result_id && t.has_preview === false));
+  const jobs = await scoped(actor, (t) =>
+    read(t, actor, "jobs", new URL("http://test")),
+  ) as { items: { id: string; previews: string[] }[] };
+  assert.deepEqual(jobs.items.find(job => job.id === jobId)?.previews, []);
 });
 test("Явная NLP-проверка с кэшем", async () => {
   for (let i = 0; i < 2; i++) {
@@ -311,6 +418,10 @@ test("Независимые версии, права согласования �
       .async("string"),
   );
   assert.equal(manifest.draft, false);
+  const reference=await db.begin(t=>exportPackage(t,actor,appId,true,"zip"));
+  assert.match(reference.headers.get("content-disposition") || "", /-REFERENCE\.zip/);
+  const refZip=await JSZip.loadAsync(await reference.arrayBuffer());
+  assert.ok(Object.keys(refZip.files).some(key=>key.includes("-REFERENCE/")));
   assert.equal(manifest.materials.length, 2);
   assert.ok(manifest.materials.some((m: { id: string }) => m.id === listingId));
   assert.ok(Object.keys(zip.files).some((k) => k.endsWith("icon/icon.png")));
@@ -368,8 +479,21 @@ test("Зависимые этапы, CSV ключей, проверка спец
     brand_id: brandId,
     format: "csv",
     locale: "en-US",
-    content: "keyword,cluster,priority\nbooks,catalog,75",
+    content:
+      "keyword,cluster,priority,status\nbooks,catalog,75,active\nbanned-term,catalog,10,excluded\nold-term,catalog,5,disabled",
   });
+  const metadataOnly = await go(
+    "jobs",
+    params(["metadata"], { locales: ["en-US"], requestKey: randomUUID() }),
+  );
+  const [metaTask] =
+    await db`select input from tasks where job_id=${metadataOnly.id}`;
+  const metaPrompt = JSON.parse(metaTask.input.prompt);
+  assert.deepEqual(
+    metaPrompt.keywords.map((k: { keyword: string }) => k.keyword),
+    ["books"],
+  );
+  await db`update tasks set status='cancelled' where job_id=${metadataOnly.id}`;
   const j = await go(
     "jobs",
     params(["quality", "metadata"], { locales: ["en-US"] }),
@@ -662,7 +786,7 @@ test("Справочник в снимке промпта, локаль отчё
   const job = await go("jobs", params(["metadata"], { locales: ["en-US"] }));
   const [task] = await db`select input from tasks where job_id=${job.id}`;
   const prompt = JSON.parse(task.input.prompt);
-  assert.equal(task.input.promptVersion, 2);
+  assert.equal(task.input.promptVersion, 3);
   assert.equal(prompt.listingGuidance.edition, asoEdition);
   assert.ok(
     prompt.listingGuidance.rules.some(
@@ -761,6 +885,9 @@ test("Бесшовная серия из исходников, изоляция,
     const j = await go("jobs", params(["mockup"], { count: 3, screens: reversed }));
     await runFixtureJob(j.id);
     assert.equal(mockupCalls.length, 2);
+    const restore = await db.begin(t=>read(t,actor,"job-details",new URL("http://test?edit=1&job="+j.id))) as {settings:{screens:string[]}; originals:{id:string}[]};
+    assert.deepEqual(restore.settings.screens,reversed);
+    assert.deepEqual(new Set(restore.originals.map(i=>i.id)),new Set(reversed));
     const [task] = await db`select id,status,usage from tasks where job_id=${j.id}`;
     assert.equal(task.status, "completed");
     assert.ok(task.usage.estimatedUSD > 0);
@@ -770,6 +897,33 @@ test("Бесшовная серия из исходников, изоляция,
     assert.deepEqual(external.items, []);
     assert.equal(own.items.length, 3);
     const { scoped } = await import("../server/db");
+    for (const user of [actor, other, { ...actor, brand_scope: [] }]) {
+      const tasks = await scoped(user, (t) =>
+        read(t, user, "tasks", new URL("http://test?job=" + j.id)),
+      ) as { items: { result_id: string; has_preview: boolean }[] };
+      const jobs = await scoped(user, (t) =>
+        read(t, user, "jobs", new URL("http://test?size=100")),
+      ) as { items: { id: string; previews: string[] }[] };
+      const screens = await scoped(user, (t) =>
+        read(t, user, "materials", new URL("http://test?kind=screens&app=" + appId + "&set=" + task.id)),
+      ) as { items: { id: string }[] };
+      if (user === actor) {
+        assert.equal(tasks.items.length, 1);
+        assert.equal(tasks.items[0].has_preview, true);
+        const ids = jobs.items.find(job => job.id === j.id)?.previews;
+        assert.equal(ids?.[0],tasks.items[0].result_id);
+        assert.equal(ids?.length,3);
+        assert.deepEqual(new Set(ids),new Set(screens.items.map(m=>m.id)));
+        assert.equal(screens.items.length, 3);
+        assert.ok(screens.items.some(m => m.id === tasks.items[0].result_id));
+      } else {
+        assert.deepEqual(tasks.items, []);
+        assert.ok(!jobs.items.some(job => job.id === j.id));
+        assert.deepEqual(screens.items, []);
+      }
+    }
+    const series = await scoped(actor, t => read(t,actor,"job-details",new URL("http://test?job="+j.id))) as {images:{position:number}[]};
+    assert.deepEqual(series.images.map(image=>image.position),[1,2,3]);
     const materialLocales = (user: Parameters<typeof scoped>[0]) => scoped(user, (t) =>
       read(t, user, "material-locales", new URL("http://test?kind=mockup&app=" + appId)),
     );
@@ -899,7 +1053,7 @@ test("Быстрый запуск партии атомарен и повтор 
   });
   assert.equal(selected.job.tasks, 2);
   const [app] = await db`select locales from applications where org_id=${actor.org_id} and package='test.batch.quick'`;
-  assert.deepEqual(app.locales, ["ru-RU", "en-US", "es-419"]);
+  assert.deepEqual(app.locales, ["en-US", "es-419"]);
   const availableLocales = await scoped(other, (t) =>
     read(t, other, "application-locales", new URL("http://test")),
   ) as { locales: string[] };
@@ -947,4 +1101,115 @@ test("Генерация добавляет новые языки приложе
   assert.ok(await processOne());
   const [material] = await db`select locale from materials where app_id=${app.id} and kind='metadata'`;
   assert.equal(material.locale, "pt-BR");
+});
+
+test("Ключ, намерения, предупреждение и отказ при недостающих упоминаниях", async () => {
+  const run = async (more: Record<string,unknown>) => {
+    const job=await go("jobs",params(["metadata"],{ userIntents:"Найти книгу по автору", ...more }));
+    await db`update tasks set created_at='1990-01-01'::timestamptz where job_id=${job.id}`;
+    assert.ok(await processOne());
+    const [row]=await db`select t.status,t.error,t.input,m.payload,m.id from tasks t left join materials m on m.id=t.result_id where t.job_id=${job.id}`;
+    return row;
+  };
+  const full=await run({ addDisclaimer:true });
+  assert.equal(full.status,"completed",full.error);
+  assert.ok(full.payload.full.endsWith("18+. Только для совершеннолетних."));
+  assert.equal(full.payload.full.split("example.test.one").length,3);
+  assert.deepEqual(JSON.parse(full.input.prompt).userIntents,["Найти книгу по автору"]);
+  const partial=await run({source:full.id,field:"short",addDisclaimer:true,disclaimerText:"TEST_CHANGED"});
+  assert.equal(partial.payload.full,full.payload.full);
+  const multi=await run({source:full.id,field:"short",locales:["en-US"]});
+  assert.equal(multi.status,"completed",multi.error);
+  assert.notEqual(multi.payload.full,full.payload.full);
+  const custom=await run({addDisclaimer:true,disclaimerText:"18+ TEST"});
+  assert.ok(custom.payload.full.endsWith("\n\n18+ TEST"));
+  const off=await run({});
+  assert.equal(off.status,"completed",off.error);
+  assert.ok(!off.payload.full.includes("18+"));
+  assert.equal(off.payload.full.split("example.test.one").length,3);
+  const failed=await run({prompt:"TEST_missing"});
+  assert.equal(failed.status,"failed");
+  assert.match(failed.error,/меньше двух/);
+  assert.equal(failed.id,null);
+});
+
+test("Скрытие креативов и смена бренда сохраняют версии и изоляцию", async () => {
+  const { scoped, material }=await import("../server/db");
+  const { saveMaterial }=await import("../server/materials");
+  const next=await go("brands",{name:"TEST next",profile:{}});
+  const data={brand_id:brandId,name:"TEST move",package:"test.move.app",facts:"TEST",locales:["en-US"]};
+  const item=await go("applications",data);
+  const move={...data,id:item.id,brand_id:next.id};
+  const job=await go("jobs",params(["icon"],{apps:[item.id],locales:["en-US"],useBrandRefs:false,
+    obscureBrandMark:true,brandMaskPercent:80,appStubStyle:true,appStubPercent:35}));
+  await assert.rejects(go("applications",move),/Дождитесь/);
+  await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${job.id}`;
+  assert.ok(await processOne());
+  const [task]=await db`select status,error,input,result_id from tasks where job_id=${job.id}`;
+  assert.equal(task.status,"completed",task.error);
+  const prompt=JSON.parse(task.input.prompt);
+  assert.equal(prompt.brandMasking.coveragePercent,80);
+  assert.equal(prompt.appStub.strengthPercent,35);
+  const scopedWrite=(user: Parameters<typeof scoped>[0],route:string,body:unknown)=>scoped(user,t=>write(t,user,route,body));
+  const remove=(user: Parameters<typeof scoped>[0],ids:string[])=>scopedWrite(user,"delete-materials",{ids});
+  const oldOnly={...actor,brand_scope:[brandId]}, newOnly={...actor,brand_scope:[next.id]};
+  await assert.rejects(scopedWrite(oldOnly,"applications",move),/Бренд не найден/);
+  await assert.rejects(scopedWrite(newOnly,"applications",move),/Приложение не найдено/);
+  await go("applications",move);
+  await assert.rejects(scoped(oldOnly,t=>material(t,oldOnly,task.result_id)),/не найден/);
+  const m=await scoped(newOnly,t=>material(t,newOnly,task.result_id));
+  assert.equal(m.brand_id,next.id);
+  for (const user of [oldOnly,newOnly,other]) {
+    await assert.rejects(scoped(user,t=>read(t,user,"job-details",new URL("http://test?job="+job.id))),/недоступно/);
+  }
+  for(const user of [oldOnly,other,{...actor,role:"viewer"}])
+    await assert.rejects(remove(user,[m.id]),/не найден|Недостаточно/);
+  await assert.rejects(remove(actor,[m.id,listingId]),/Текстовые версии/);
+  const createVersion=()=>scoped(actor,t=>saveMaterial(t,actor,{brandId:next.id,appId:item.id,
+    kind:"icon",name:"TEST version",parent:m.id,payload:m.payload}));
+  const second=await createVersion();
+  await remove(newOnly,[second.id]);
+  assert.equal((await createVersion()).version,3);
+  assert.deepEqual(await remove(actor,[m.id,m.id]),{count:1});
+  await assert.rejects(scoped(actor,t=>material(t,actor,m.id)),/не найден/);
+  const jobs=await scoped(actor,t=>read(t,actor,"jobs",new URL("http://test?size=100"))) as {items:{id:string;previews:string[]}[]};
+  assert.deepEqual(jobs.items.find(row=>row.id===job.id)?.previews,[]);
+  const archived=await db`select deleted_at from materials where id=${m.id}`;
+  assert.ok(archived[0].deleted_at);
+});
+
+test("Пакет из 40 приложений и 200 задач не смешивает локали при восстановлении", async () => {
+  const { scoped } = await import("../server/db");
+  await db`update organizations set daily_tasks=1000 where id=${actor.org_id}`;
+  const rows = Array.from({length:40},(_,i) => "TEST Bulk "+i+"\tcom.test.bulk"+i+"\t"+(i%2?"ru-RU":"en-US"));
+  const batch=await go("import-apps",{input:"Название\tPackage ID\tЛокали\n"+rows.join("\n"),brand_id:brandId}) as unknown as {apps:{id:string}[]};
+  const apps=batch.apps.map(app=>app.id);
+  assert.equal(apps.length,40);
+  const config=params(["metadata"],{apps,locales:undefined,count:5});
+  const j=await go("jobs",config);
+  const [result]=await db`select count(*)::int total,count(input->'jobSettings')::int snapshots from tasks where job_id=${j.id}`;
+  assert.equal(result.total,200);
+  assert.equal(result.snapshots,1);
+  const get=async()=>await scoped(actor,t=>read(t,actor,"job-details",new URL("http://test?edit=1&job="+j.id))) as {recovered:boolean;settings:{apps:string[];locales?:string[];count:number}};
+  assert.deepEqual((await get()).settings.apps,apps);
+  await db`update tasks set input=input-'jobSettings' where job_id=${j.id}`;
+  const legacy=await get();
+  assert.ok(legacy.recovered);
+  assert.equal(legacy.settings.count,5);
+  assert.deepEqual(legacy.settings.locales,[]);
+  await assert.rejects(go("jobs",{...config,count:6,requestKey:randomUUID()}),/лимит/);
+});
+
+test("Ошибка провайдера объясняет поле и не раскрывает ответ", async () => {
+  const {generate}=await import("../server/providers");
+  const original=globalThis.fetch;
+  try {
+    globalThis.fetch=async()=>Response.json({error:{param:"image[0]",message:"TEST_PRIVATE"}},{status:400});
+    await assert.rejects(generate({kind:"icon",width:512,height:512,model:"fixture-image",
+      provider:"openai",locale:"",refs:[],prompt:"TEST"},"TEST-only"),(e:Error)=>{
+      assert.match(e.message,/HTTP 400.*референсов/);
+      assert.doesNotMatch(e.message,/TEST_PRIVATE/);
+      return true;
+    });
+  } finally {globalThis.fetch=original;}
 });

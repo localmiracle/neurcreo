@@ -12,11 +12,13 @@ import {
   fileUrl,
 } from "@/lib/client";
 import { Field, Modal } from "./common";
+import DescriptionFields, { descriptionOptions } from "./DescriptionFields";
 import MaskCanvas from "./MaskCanvas";
 import LocalePicker, { LocaleOptions } from "./LocalePicker";
 import { mockupFrame, presetSizes } from "@/lib/schema";
 import { tr } from "@/lib/i18n";
-import { playLocales } from "@/lib/locales";
+import { isTemporaryPackage } from "@/lib/listing-options";
+import { localeName, playLocales } from "@/lib/locales";
 const elementControls = [
   "Логотип",
   "Фон",
@@ -47,7 +49,9 @@ export default function Generation({
   close,
   preset,
   initialSelection,
+  repeatSettings,
   selectedRows,
+  originals = [],
   batchNotice,
   embedded = false,
 }: {
@@ -57,22 +61,28 @@ export default function Generation({
   ctx: Context;
   close: () => void;
   preset?: Entity;
-  initialSelection?: { apps: string[]; types: string[]; locales?: string[] };
+  repeatSettings?: Record<string, unknown>;
+  initialSelection?: { apps: string[]; types: string[]; locales?: string[] } & Record<string,unknown>;
   selectedRows?: Entity[];
+  originals?: Entity[];
   batchNotice?: string;
   embedded?: boolean;
 }) {
   const initial: Record<string, unknown> | undefined =
-    initialSelection || preset?.settings;
+    repeatSettings || initialSelection || preset?.settings;
+  const [description, setDescription] = useState(() => descriptionOptions(initial));
+  const [field, setField] = useState(String(initial?.field || "all"));
+  const writesFull = field === "all" || field === "full";
   const initialElements = initial?.elements as Record<string, string> | undefined;
   const [objectMode, setObjectMode] = useState(initialElements?.["Объекты"] || "auto");
   const [objectDetails, setObjectDetails] = useState(String(initial?.objectDetails || ""));
   const screenUpload = useRef(false);
   const attempt = useRef<{ fingerprint: string; requestKey: string } | null>(null);
-  const [uploadedScreens, setUploadedScreens] = useState<Entity[]>([]);
+  const [uploadedScreens, setUploadedScreens] = useState<Entity[]>(() =>
+    originals.filter(row => (initial?.screens as string[] | undefined)?.includes(row.id)));
   const [uploadingScreens, setUploadingScreens] = useState(false);
   const [screenError, setScreenError] = useState("");
-  const [mask, setMask] = useState("");
+  const [mask, setMask] = useState(String(repeatSettings?.mask || ""));
   const [ids, setIds] = useState<string[]>(
       (initial?.apps as string[]) ||
         (app ? [app.id] : source?.app_id ? [source.app_id] : []),
@@ -112,6 +122,17 @@ export default function Generation({
         (source?.kind === "screenshot" && source.payload.source === "upload" ? [source.id] : []),
     ),
     [auto, setAuto] = useState(initial?.useBrandRefs !== false),
+    [obscureBrand, setObscureBrand] = useState(!!initial?.obscureBrandMark),
+    [brandMaskPercent, setBrandMaskPercent] = useState(
+      Number(initial?.brandMaskPercent ?? 55),
+    ),
+    [appStubStyle, setAppStubStyle] = useState(!!initial?.appStubStyle),
+    [appStubPercent, setAppStubPercent] = useState(
+      Number(initial?.appStubPercent ?? 70),
+    ),
+    [creativeTextLocale, setCreativeTextLocale] = useState(
+      String(initial?.creativeTextLocale || "en-US"),
+    ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [presetName, setPresetName] = useState(""),
@@ -132,10 +153,14 @@ export default function Generation({
   const single = app || options.find((v) => v.id === ids[0]);
   const refs = useLoad<Page>(
     single && ids.length === 1
-      ? "materials?kind=reference&brand=" + single.brand_id + "&size=100"
+      ? "materials?kind=brand-assets&brand=" + single.brand_id + "&size=100"
       : null,
     ctx.revision,
   );
+  const references = [
+    ...originals.filter(row => refids.includes(row.id) && !refs.data?.items.some(item => item.id === row.id)),
+    ...(refs.data?.items || []),
+  ].filter(row => row.payload.enabled !== false);
   const shots = useLoad<Page>(
     types.includes("mockup") && ids.length === 1
       ? "materials?app=" + ids[0] + "&kind=screenshot&size=100"
@@ -170,7 +195,9 @@ export default function Generation({
     ...listedScreens,
   ].filter((r) => r.payload.source === "upload" && Number(r.payload.height) > Number(r.payload.width));
   const orderedScreens = screenIds.filter((id) => portraitShots.some((r) => r.id === id));
-  const completeScreens = !orderedScreens.length || orderedScreens.length === count;
+  const completeScreens = !screenIds.length || (orderedScreens.length === count && orderedScreens.length === screenIds.length);
+  const missingScreens = mockup && shots.data && orderedScreens.length !== screenIds.length;
+  const missingRefs = aiVisual && refs.data && refids.some(id => !references.some(r => r.id === id));
   const available =
     (!types.includes("embedding") ||
       (cap?.connected &&
@@ -209,18 +236,26 @@ export default function Generation({
             ? 1
             : ["metadata", "quality", "nlp"].includes(k)
               ? locList.length ||
-                options.find((r) => r.id === id)?.locales.length ||
+                selectedApps.find((r) => r.id === id)?.locales.length ||
                 1
               : 1) *
-            (["quality", "nlp", "reference-analysis", "mockup"].includes(k)
-              ? 1
-              : count),
+            (k === "mockup" || k === "reference-analysis" ||
+              (["quality", "nlp"].includes(k) && !types.includes("metadata")) ? 1 : count),
         0,
       ),
     0,
   );
   function toggle(v: string, arr: string[], set: (a: string[]) => void) {
     set(arr.includes(v) ? arr.filter((k) => k !== v) : [...arr, v]);
+  }
+  function chooseApps(chosen: string[]) {
+    setIds(chosen);
+    if (!canAddLocales) setLocales(current => current.filter(code =>
+      options.filter(row => chosen.includes(row.id)).every(row => row.locales.includes(code))));
+    if (batch) setRemembered(options.filter(r => chosen.includes(r.id)));
+    setRefids([]);
+    setScreenIds([]);
+    setMask("");
   }
   async function addScreens(files: File[]) {
     if (!files.length || !single || ids.length !== 1 || screenUpload.current) return;
@@ -298,21 +333,56 @@ export default function Generation({
         locales: requestedLocales.length ? requestedLocales : undefined,
         addMissingLocales: canAddLocales && requestedLocales.length > 0,
         strength,
-        refs: refids,
+        refs: aiVisual || types.includes("reference-analysis") ? refids : [],
         screens: mockup ? orderedScreens : [],
         useBrandRefs: mockup && !aiVisual ? false : auto,
+        obscureBrandMark: aiVisual ? obscureBrand : false,
+        brandMaskPercent: aiVisual && obscureBrand ? brandMaskPercent : 55,
+        appStubStyle: aiVisual ? appStubStyle : false,
+        appStubPercent: aiVisual && appStubStyle ? appStubPercent : 70,
+        creativeTextLocale: aiVisual ? creativeTextLocale : "en-US",
         width: mockup && !aiVisual ? mockupFrame[0] : +(f.get("width") || 1024),
         height: mockup && !aiVisual ? mockupFrame[1] : +(f.get("height") || 1024),
-        field: f.get("field") || "all",
+        field: types.includes("metadata") ? field : "all",
+        ...(types.includes("metadata") ? {
+          userIntents: description.userIntents,
+          ...(writesFull && {
+            addDisclaimer: description.addDisclaimer,
+            disclaimerText: description.addDisclaimer ? description.disclaimerText : "",
+          }),
+        } : {}),
         prompt: f.get("prompt") || "",
         review: f.has("review"),
         elements: Object.fromEntries(elementControls.map((k) => [k, f.get(k) || "auto"])),
         objectDetails: aiVisual && objectMode !== "auto" ? objectDetails : "",
       };
+      const stayInContext = () => {
+        if (batch || type === "automation") {
+          nav("automation");
+          return;
+        }
+        if (embedded) return;
+        const appId = app?.id || (ids.length === 1 ? ids[0] : "");
+        if (!appId) {
+          nav("automation");
+          return;
+        }
+        const asoOnly =
+          type === "aso" ||
+          type === "nlp" ||
+          types.every((k) =>
+            ["metadata", "quality", "nlp"].includes(k),
+          );
+        nav(
+          asoOnly
+            ? "application/" + appId + "/aso"
+            : "application/" + appId + "/creative",
+        );
+      };
       if (type === "reference-analysis" && source) {
         await api("reference-analysis", { id: source.id, provider });
         ctx.notify("Анализ добавлен в очередь");
-        nav("automation");
+        stayInContext();
       } else if (save) {
         await api("presets", { name: presetName, settings: config });
         ctx.notify("Пресет сохранён");
@@ -321,8 +391,12 @@ export default function Generation({
         if (attempt.current?.fingerprint !== fingerprint)
           attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
         await api("jobs", { ...config, requestKey: attempt.current.requestKey });
-        ctx.notify("Задание добавлено в очередь");
-        nav("automation");
+        ctx.notify(
+          embedded
+            ? "Задание в очереди — результаты появятся в галерее"
+            : "Задание добавлено в очередь",
+        );
+        stayInContext();
       }
       ctx.refresh();
       close();
@@ -332,7 +406,7 @@ export default function Generation({
       setBusy(false);
     }
   }
-  const title = batch
+  const title = repeatSettings ? "Повторить задание" : batch
     ? "Пакетное задание"
     : type === "aso"
       ? "Генерация метаданных"
@@ -354,7 +428,26 @@ export default function Generation({
       <form className="form-body" onSubmit={send}>
         {!app && type !== "reference-analysis" && (
           <>
-            <Field title={batch ? "Приложения пакета" : "Приложение"}>
+            {repeatSettings ? (
+              <fieldset className="repeat-apps">
+                <legend>{tr("Приложения пакета")} · {ids.length}</legend>
+                <div>
+                  {options.filter(row => ids.includes(row.id)).map(row => (
+                    <label key={row.id}>
+                      <input type="checkbox" checked disabled={!!source} onChange={() => chooseApps(ids.filter(id => id !== row.id))}/>
+                      <span>{row.name}<small>{isTemporaryPackage(row.package) ? tr("Без ID") : row.package}</small></span>
+                    </label>
+                  ))}
+                </div>
+                {!source && <select aria-label={tr("Добавить приложение в пакет")} value=""
+                  onChange={e => { if (e.target.value) chooseApps([...ids,e.target.value]); }}>
+                  <option value="">{tr("Добавить приложение в пакет")}</option>
+                  {options.filter(row => !ids.includes(row.id)).map(row => (
+                    <option key={row.id} value={row.id}>{row.name} · {isTemporaryPackage(row.package) ? tr("Без ID") : row.package}</option>
+                  ))}
+                </select>}
+              </fieldset>
+            ) : <Field title={batch ? "Приложения пакета" : "Приложение"}>
               <select
                 multiple={batch}
                 size={batch ? 4 : 1}
@@ -364,14 +457,7 @@ export default function Generation({
                   const chosen = [...e.target.selectedOptions].map(
                     (o) => o.value,
                   );
-                  setIds(chosen);
-                  if (!canAddLocales)
-                    setLocales((current) => current.filter((code) =>
-                      options.filter((row) => chosen.includes(row.id)).every((row) => row.locales.includes(code)),
-                    ));
-                  if (batch)
-                    setRemembered(options.filter((r) => chosen.includes(r.id)));
-                  setRefids([]);
+                  chooseApps(chosen);
                 }}
               >
                 {!batch && <option value="">Выберите приложение</option>}
@@ -381,8 +467,8 @@ export default function Generation({
                   </option>
                 ))}
               </select>
-            </Field>
-            {(apps.data?.more || page > 1 || search) && (
+            </Field>}
+            {!source && (apps.data?.more || page > 1 || search) && (
               <div className="actions">
                 <input
                   name="app-search"
@@ -421,7 +507,7 @@ export default function Generation({
         {batchNotice && <p className="notice">{batchNotice}</p>}
         {batch ? (
           <div className="chips">
-            {["icon", "banner", "metadata", "quality", "nlp"].map((k) => (
+            {[...new Set(["icon", "banner", "metadata", "quality", "nlp", ...((repeatSettings?.types as string[]) || [])])].map((k) => (
               <label className="check" key={k}>
                 <input
                   type="checkbox"
@@ -498,7 +584,7 @@ export default function Generation({
                 <input
                   name={n}
                   type="number"
-                  defaultValue={i ? 1920 : 1080}
+                  defaultValue={Number(initial?.[n] || (i ? 1920 : 1080))}
                   min={64}
                   max={4096}
                 />
@@ -636,6 +722,29 @@ export default function Generation({
                 onChange={(e) => setStrength(+e.target.value)}
               />
             </Field>
+            <Field title="Язык текста на креативе">
+              <select
+                value={creativeTextLocale}
+                onChange={(e) => setCreativeTextLocale(e.target.value)}
+                disabled={busy}
+              >
+                <option value="en-US">{localeName("en-US")} (en-US)</option>
+                <option value="en-GB">{localeName("en-GB")} (en-GB)</option>
+                <option value="ru-RU">{localeName("ru-RU")} (ru-RU)</option>
+                {[...new Set([...(single?.locales || []), ...(creativeTextLocale === "none" ? [] : [creativeTextLocale])])]
+                  .filter((code) => !["en-US", "en-GB", "ru-RU"].includes(code))
+                  .map((code) => (
+                    <option key={code} value={code}>
+                      {localeName(code)} ({code})
+                    </option>
+                  ))}
+                <option value="none">Без текста на картинке</option>
+              </select>
+            </Field>
+            <p className="muted">
+              Слоганы, HUD и кнопки на изображении будут на выбранном языке.
+              Название бренда оставляем как имя собственное.
+            </p>
             <label className="check">
               <input
                 type="checkbox"
@@ -644,11 +753,81 @@ export default function Generation({
               />{" "}
               Подбирать активные референсы бренда
             </label>
-            {refs.data?.items.length && ids.length === 1 ? (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={obscureBrand}
+                onChange={(e) => setObscureBrand(e.target.checked)}
+              />{" "}
+              Прикрыть логотип элементами поверх бренда
+            </label>
+            {obscureBrand && (
+              <>
+                <Field
+                  title={
+                    "Закрытие логотипа · " + brandMaskPercent + " %"
+                  }
+                >
+                  <input
+                    type="range"
+                    min={20}
+                    max={90}
+                    step={5}
+                    value={brandMaskPercent}
+                    onChange={(e) =>
+                      setBrandMaskPercent(Number(e.target.value))
+                    }
+                  />
+                </Field>
+                <p className="muted">
+                  ИИ оставит бренд узнаваемым, но перекроет примерно{" "}
+                  {brandMaskPercent}% каждого знака в кадре — основной логотип и
+                  принты на одежде, формах, бортах: дым, огонь, плазма или брызги.
+                </p>
+              </>
+            )}
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={appStubStyle}
+                onChange={(e) => setAppStubStyle(e.target.checked)}
+              />{" "}
+              Стиль заглушки приложения (как казуальная игра)
+            </label>
+            {appStubStyle ? (
+              <>
+                <Field
+                  title={"Сила заглушки · " + appStubPercent + " %"}
+                >
+                  <input
+                    type="range"
+                    min={20}
+                    max={100}
+                    step={5}
+                    value={appStubPercent}
+                    onChange={(e) =>
+                      setAppStubPercent(Number(e.target.value))
+                    }
+                  />
+                </Field>
+                <p className="muted">
+                  {appStubPercent < 45
+                    ? "Лёгкий намёк на мобильную игру: едва заметный HUD, сцена в основном как обычный крео бренда."
+                    : appStubPercent < 75
+                      ? "Заметная обложка казуалки: вымышленное название и HUD смешаны с брендом и сценой."
+                      : "Сильная заглушка: кадр читается как листинг игры — название, уровни, прогресс, пазл/шестерёнки."}{" "}
+                  Можно сочетать с прикрытием логотипа.
+                </p>
+              </>
+            ) : (
+              <p className="muted">
+                Без этой галочки ИИ не должен добавлять пазл, LEVEL/HINT и другой
+                fake HUD заглушки — только обычный крео бренда.
+              </p>
+            )}
+            {references.length && ids.length === 1 ? (
               <div className="ref-strip">
-                {refs.data.items
-                  .filter((r) => r.payload.enabled !== false)
-                  .map((r) => (
+                {references.map((r) => (
                     <label key={r.id}>
                       <img src={fileUrl(r.id, true)} alt={r.name} />
                       <input
@@ -702,9 +881,9 @@ export default function Generation({
         {source && aiVisual && provider === "openai" && cap?.masks && (
           <MaskCanvas source={source} select={setMask} />
         )}
-        {type === "aso" && source?.kind === "metadata" && (
+        {(type === "aso" || !!repeatSettings) && source?.kind === "metadata" && (
           <Field title="Какие поля изменить">
-            <select name="field">
+            <select name="field" value={field} onChange={e => setField(e.target.value)}>
               {[
                 ["all", "Все поля"],
                 ["title", "Название"],
@@ -717,6 +896,9 @@ export default function Generation({
               ))}
             </select>
           </Field>
+        )}
+        {types.includes("metadata") && (
+          <DescriptionFields apps={selectedApps} full={writesFull} value={description} change={setDescription}/>
         )}
         {(visual || needText) && (
           <Field
@@ -788,6 +970,15 @@ export default function Generation({
             />
           </Field>
         )}
+        {missingScreens && <div role="alert" className="alert">
+          {tr("Часть скриншотов недоступна. Проверьте набор перед запуском.")}
+          <button type="button" onClick={() => setScreenIds(orderedScreens)}>{tr("Убрать недоступные")}</button>
+        </div>}
+        {missingRefs && <div role="alert" className="alert">
+          {tr("Часть референсов недоступна. Проверьте выбор перед запуском.")}
+          <button type="button" onClick={() => setRefids(refids.filter(id => references.some(r => r.id === id)))}>{tr("Убрать недоступные")}</button>
+        </div>}
+        {(total > 200 || ids.length > 40) && <div className="alert" role="alert">{tr("В одном пакете до 40 приложений и 200 задач. Уменьшите выбор.")}</div>}
         {error && (
           <div role="alert" className="alert">
             {error}
@@ -806,7 +997,7 @@ export default function Generation({
           <button
             className="primary"
             disabled={
-              busy || !available || uploadingScreens || (mockup && (!completeScreens || count < 3 || count > 5 || !!shots.error || (ids.length === 1 && !shots.data))) || (!total && type !== "reference-analysis")
+              busy || !available || total > 200 || ids.length > 40 || !!missingRefs || uploadingScreens || (mockup && (!completeScreens || count < 3 || count > 5 || !!shots.error || (ids.length === 1 && !shots.data))) || (!total && type !== "reference-analysis")
             }
           >
             <Play size={14} />

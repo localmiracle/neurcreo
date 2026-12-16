@@ -72,6 +72,11 @@ export interface Entity {
   usage: Obj;
   settings: Obj;
   result_id?: string;
+  app_count?: number;
+  preview_count?: number;
+  previews?: string[];
+  has_preview?: boolean;
+  result_missing?: boolean;
   seen: boolean;
   distance: number;
   detail: Obj;
@@ -261,7 +266,7 @@ export const labels: Record<string, string> = {
   active: "Активно",
   preparation: "В подготовке",
   archived: "Архив",
-  draft: "Черновик",
+  draft: "Референс",
   pending: "На согласовании",
   approved: "Утверждено",
   generated: "Создано",
@@ -316,6 +321,7 @@ export const labels: Record<string, string> = {
   "brand.updated": "Изменён бренд",
   "app.created": "Создано приложение",
   "app.updated": "Изменено приложение",
+  "material.deleted": "Удалён креатив",
   "material.created": "Сохранена версия",
   "job.queued": "Добавлено задание",
   "job.result": "Обработан материал",

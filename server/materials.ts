@@ -103,7 +103,10 @@ export async function saveMaterial(t: Tx, a: Actor, v: NewMaterial) {
       409,
       "Есть новая версия. Обновите страницу",
     );
-    version = p.version + 1;
+    // A soft-deleted version still owns its number in the series.
+    const [last] = await t`select max(version)::int n from materials where org_id=${a.org_id}
+      and brand_id=${b.id} and series=${series}`;
+    version = last.n + 1;
   }
   let quality: unknown = { issues: [] };
   if (v.kind === "metadata")

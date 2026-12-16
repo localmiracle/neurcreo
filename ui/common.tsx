@@ -138,11 +138,13 @@ export function Modal({
   close,
   children,
   wide = false,
+  lightbox = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
+  lightbox?: boolean;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
@@ -162,7 +164,9 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className={"modal " + (wide ? "wide" : "")}
+      className={
+        "modal " + (lightbox ? "lightbox" : wide ? "wide" : "")
+      }
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close();

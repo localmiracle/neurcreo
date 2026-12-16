@@ -142,7 +142,7 @@ test("Две локали сохраняют свои версии текста,
   ).toEqual(["metadata", "metadata"]);
   await page.getByRole("button", { name: "Экспорт", exact: true }).click();
   const downloading = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Скачать", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Скачать", exact: true }).click();
   const zip = await JSZip.loadAsync(
     await readFile((await (await downloading).path())!),
   );

@@ -116,6 +116,9 @@ export const taskInput = z.object({
     .max(8),
   locales: locales.optional(),
   addMissingLocales: z.boolean().default(false),
+  userIntents: z.string().trim().max(1200).default(""),
+  addDisclaimer: z.boolean().default(false),
+  disclaimerText: z.string().trim().max(500).default(""),
   count: z.number().int().min(1).max(8).default(1),
   provider: z.enum(["openai", "gemini", "compatible"]).default("openai"),
   field: z.enum(["all", "title", "short", "full"]).default("all"),
@@ -123,6 +126,13 @@ export const taskInput = z.object({
   strength: z.number().min(0).max(100).default(65),
   refs: z.array(id).max(8).default([]),
   useBrandRefs: z.boolean().default(true),
+  obscureBrandMark: z.boolean().default(false),
+  brandMaskPercent: z.number().int().min(20).max(90).default(55),
+  appStubStyle: z.boolean().default(false),
+  appStubPercent: z.number().int().min(20).max(100).default(70),
+  creativeTextLocale: z
+    .union([locale, z.literal("none")])
+    .default("en-US"),
   width: z.number().int().min(64).max(4096).default(1024),
   height: z.number().int().min(64).max(4096).default(1024),
   requestKey: id,

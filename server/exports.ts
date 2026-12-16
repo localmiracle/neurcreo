@@ -52,7 +52,7 @@ export async function exportPackage(
   check(rows.length, 422, "Нет материалов для выбранного режима экспорта");
   const zip = new JSZip(),
     exportId = randomUUID(),
-    root = slug(b.name) + "/" + slug(app.name) + (draft ? "-DRAFT" : "") + "/";
+    root = slug(b.name) + "/" + slug(app.name) + (draft ? "-REFERENCE" : "") + "/";
   const manifest = {
     exportId,
     draft,
@@ -162,7 +162,7 @@ export async function exportPackage(
       "Content-Disposition":
         "attachment; filename*=UTF-8''" +
         encodeURIComponent(
-          slug(app.name) + (draft ? "-DRAFT" : "") + "." + format,
+          slug(app.name) + (draft ? "-REFERENCE" : "") + "." + format,
         ),
       "Cache-Control": "private, no-store",
     },

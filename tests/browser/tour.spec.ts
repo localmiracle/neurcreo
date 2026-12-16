@@ -179,7 +179,7 @@ test("Семь шагов на реальном приложении, пропу
     } else if (i === 5) {
       await target(anchors[i]).selectOption("draft");
       await expect(dialog.locator("#tour-instruction")).toContainText(
-        "Сейчас выбрано «Черновик»",
+        "Сейчас выбрано «Референс»",
       );
       await expect(next).toHaveCount(0);
       await target(anchors[i]).selectOption("approved");

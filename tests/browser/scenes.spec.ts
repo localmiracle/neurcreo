@@ -403,3 +403,135 @@ test("Пять контролей, ручные игровые предметы 
       expect(brief.artDirection.subject).toContain("tiger");
   }
 });
+
+test("Общие параметры изображений из списка применяются к обеим карточкам и сохраняются при повторе", async ({
+  page,
+}) => {
+  test.setTimeout(80000);
+  await openCreative(page);
+  await page.goto("/#applications");
+  const add = page.getByRole("button", {
+    name: "Добавить списком",
+    exact: true,
+  });
+  await add.click();
+  const dialog = page.getByRole("dialog");
+  const list = dialog.getByRole("textbox", { name: "Список приложений" });
+  const data = JSON.stringify(
+    ["One", "Two"].map((brand) => ({
+      brand,
+      name: "TEST " + brand,
+      theme: "Карта горных троп",
+      package: "test.bulk." + brand.toLowerCase(),
+    })),
+  );
+  await list.fill(data);
+  const check = (name: RegExp) => dialog.getByRole("checkbox", { name });
+  const slider = (name: RegExp) => dialog.getByRole("slider", { name });
+  const strength = slider(/Соответствие стилю бренда/);
+  const cover = check(/Прикрыть логотип/);
+  const omit = check(/Убрать логотип полностью/);
+  const mask = slider(/Закрытие логотипа/);
+  const stub = check(/Стиль заглушки приложения/);
+  const power = slider(/Сила заглушки/);
+  const theme = check(/Полностью белая заглушка/);
+  const search = check(/Искать бренд в интернете/);
+  const locale = dialog.getByRole("combobox", {
+    name: "Язык текста на креативе",
+  });
+  await expect(strength).toHaveValue("65");
+  await strength.press("End");
+  await locale.selectOption("pt-BR");
+  await check(/Подбирать активные/).uncheck();
+  await cover.press("Space");
+  await mask.press("End");
+  await mask.press("ArrowLeft");
+  await omit.check();
+  await expect(cover).toBeDisabled();
+  await expect(mask).toHaveCount(0);
+  await omit.uncheck();
+  await expect(mask).toHaveValue("85");
+  await stub.check();
+  await expect(search).toHaveCount(0);
+  await expect(dialog.locator(".scene-options")).toHaveCount(0);
+  await power.press("Home");
+  await expect(power).toHaveValue("0");
+  await expect(search).toBeVisible();
+  await expect(dialog.locator(".scene-options")).toBeVisible();
+  await power.press("End");
+  await power.press("ArrowLeft");
+  await theme.check();
+  await expect(strength).toHaveCount(0);
+  await theme.uncheck();
+  await check(/^Баннеры$/).uncheck();
+  await check(/^Иконки$/).uncheck();
+  await expect(strength).toHaveCount(0);
+  await check(/^Баннеры$/).check();
+  await check(/^Иконки$/).check();
+  await expect(power).toHaveValue("95");
+  await review(page, "batch-controls", ".creative-fields.for-list");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const queued = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && r.url().endsWith("/api/import-apps"),
+  );
+  await dialog.getByRole("button", { name: "Запустить для списка" }).click();
+  const res = await queued;
+  expect(res.status(), await res.text()).toBe(200);
+  const { job } = await res.json();
+  const { items } = await (
+    await page.request.get("/api/tasks?job=" + job.id)
+  ).json();
+  expect(items).toHaveLength(6);
+  for (const item of items) {
+    const brief = JSON.parse(item.input.prompt);
+    if (item.kind === "metadata") {
+      expect(brief.brandStrength).toBeUndefined();
+      expect(brief.brandMasking).toBeUndefined();
+      expect(brief.appStub).toBeUndefined();
+      expect(brief.elements).toBeUndefined();
+    } else {
+      expect(brief.brandStrength).toBe(100);
+      expect(brief.brandMasking).toMatchObject({
+        enabled: true,
+        coveragePercent: 85,
+      });
+      expect(brief.appStub).toMatchObject({
+        enabled: true,
+        strengthPercent: 95,
+      });
+      expect(brief.creativeText.locale).toBe("pt-BR");
+      expect(brief.facts).toContain("горных троп");
+      expect(item.input.preparation).toBeUndefined();
+    }
+  }
+  const { settings } = await (
+    await page.request.get("/api/job-details?edit=1&job=" + job.id)
+  ).json();
+  expect(settings).toMatchObject({
+    strength: 100,
+    appStubPercent: 95,
+    brandMaskPercent: 85,
+    useBrandRefs: false,
+    creativeTextLocale: "pt-BR",
+  });
+  await page.goto("/#applications");
+  await add.click();
+  await list.fill(data);
+  await omit.check();
+  await strength.press("Home");
+  await stub.check();
+  await power.press("Home");
+  await dialog.locator(".batch-advanced summary").click();
+  await dialog
+    .getByRole("button", { name: "Настроить задание вручную" })
+    .click();
+  await expect(dialog).toHaveAccessibleName("Пакетное задание");
+  await expect(strength).toHaveValue("0");
+  await expect(power).toHaveValue("0");
+  await expect(cover).toBeDisabled();
+  await dialog.locator(".element-controls summary").click();
+  await expect(
+    dialog.getByRole("combobox", { name: "Логотип", exact: true }),
+  ).toHaveValue("excluded");
+});

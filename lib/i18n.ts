@@ -6,6 +6,18 @@ export const uiLocale = (): UiLocale =>
     : "ru";
 const en: Record<string, string> = {
   "Иконка и баннер": "Icon and banner",
+  "Настройки для всей партии": "Settings for the entire batch",
+  "Соответствие стилю бренда": "Brand fidelity",
+  "Язык текста на креативе": "Image text language",
+  "Без текста на картинке": "No text on image",
+  "Прикрыть логотип элементами поверх бренда": "Partially cover the logo",
+  "Закрытие логотипа": "Logo coverage",
+  "Убрать логотип полностью": "Remove the logo entirely",
+  "Стиль заглушки приложения (как казуальная игра)": "Casual game style",
+  "Сила заглушки": "Game style strength",
+  "Используем тему приложения. Поиск бренда и выбор сюжета отключены.": "Uses the app theme. Brand search and scene selection are off.",
+  "Заглушка выключена. Используем стиль бренда без темы приложения.": "Game style is off. Only the brand style applies.",
+  "Подбирать активные референсы бренда": "Use active brand references",
   "Контроль элементов": "Element controls",
   "Персонажей, предметы и палитру выберите в разделе «Сюжет и стиль».": "Choose characters, props and colors in Scene and style.",
   "Логотип": "Logo",

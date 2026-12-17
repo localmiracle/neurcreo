@@ -1,7 +1,8 @@
 "use client";
 import { SceneFields } from "./SceneFields";
-import { sceneSettings } from "@/lib/creative-scene";
-import { BrandSearch, ThemeOnlyToggle } from "./BrandPreparation";
+import { effectiveScene, sceneSettings } from "@/lib/creative-scene";
+import { ThemeOnlyToggle } from "./BrandPreparation";
+import { CreativeFields, useCreativeOptions } from "./CreativeFields";
 
 import { useRef, useState, type FormEvent } from "react";
 import { Upload } from "lucide-react";
@@ -34,7 +35,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
   const [description,setDescription] = useState(() => descriptionOptions());
   const [scene,setScene] = useState(() => sceneSettings());
   const [themeOnly, setThemeOnly] = useState(false);
-  const [searchBrand, setSearchBrand] = useState(true);
+  const creative = useCreativeOptions();
   const [input, setInput] = useState("");
   const [fileName, setFileName] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -45,6 +46,11 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
   const attempt = useRef<{ fingerprint: string; requestKey: string } | null>(null);
   const hasText = types.includes("metadata");
   const hasImages = types.some((type) => type !== "metadata");
+  const showBrand = hasImages && !themeOnly;
+  const sceneOptions = showBrand && !creative.stubEnabled
+    ? effectiveScene(scene, creative.controls, false) : undefined;
+  const imageOptions = hasImages && themeOnly ? { themeOnly: true, searchBrand: false }
+    : showBrand ? { ...creative.settings, scene: sceneOptions } : {};
   const provider = ctx.me.capabilities.find((cap) =>
     cap.provider !== "nlp" && cap.connected && (!hasText || cap.text) && (!hasImages || cap.image),
   );
@@ -61,8 +67,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     try {
       if (mode === "generate") {
         if (!provider || !types.length) return;
-        const generation = { types, themeOnly: hasImages && themeOnly, searchBrand: !themeOnly && searchBrand,
-          scene: hasImages && !themeOnly ? scene : undefined, provider: provider.provider, ...(hasText && description) };
+        const generation = { types, provider: provider.provider, ...imageOptions, ...(hasText && description) };
         const fingerprint = JSON.stringify({ ...data, generation });
         if (attempt.current?.fingerprint !== fingerprint)
           attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
@@ -96,7 +101,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         ctx={ctx}
         close={close}
         selectedRows={result.apps}
-        initialSelection={{ ...description, themeOnly: hasImages && themeOnly, searchBrand, scene, apps: result.apps.map((app) => app.id), types, locales }}
+        initialSelection={{ ...description, ...imageOptions, apps: result.apps.map((app) => app.id), types, locales }}
         batchNotice={result.missingFacts > 0
           ? "В " + result.missingFacts + " карточках пока нет фактов о функциях. Добавьте их для предметного описания."
           : undefined}
@@ -185,11 +190,11 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         </fieldset>
         {hasImages && <ThemeOnlyToggle enabled={themeOnly} change={setThemeOnly}
           busy={!!pending} withText={hasText} importing />}
-        {hasImages && !themeOnly && (
-          <BrandSearch enabled={searchBrand} change={setSearchBrand}
-            available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={!!pending} />
+        {showBrand && (
+          <CreativeFields options={creative} busy={!!pending} importing locales={locales}
+            searchAvailable={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} />
         )}
-        {hasImages && !themeOnly && <SceneFields value={scene} change={setScene} batch busy={!!pending}
+        {sceneOptions && <SceneFields value={sceneOptions} change={setScene} batch busy={!!pending} controls={creative.controls}
           paired={types.includes("icon") && types.includes("banner")} />}
         {hasText && <DescriptionFields value={description} change={setDescription}/>}
         <LocalePicker

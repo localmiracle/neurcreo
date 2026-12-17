@@ -1536,3 +1536,48 @@ test("TEST · порядок файлов совпадает с брифом, п
     globalThis.fetch = orig;
   }
 });
+
+test("Быстрый импорт проверяет проценты и передаёт настройки изображений обработчику", async () => {
+  const input = JSON.stringify([{ name: "TEST Trails", brand: "TEST Batch", package: "test.batch.controls", theme: "Карта маршрутов" }]);
+  const start = (patch: Record<string, unknown>) => go("import-apps", {
+    input, generation: {
+      requestKey: randomUUID(), types: ["banner", "icon"], provider: "openai",
+      strength: 91, useBrandRefs: false, searchBrand: false, creativeTextLocale: "de-DE",
+      obscureBrandMark: true, brandMaskPercent: 65, appStubStyle: true, appStubPercent: 35,
+      elements: { Объекты: "required" }, objectDetails: "TEST Compass", ...patch,
+    },
+  }) as unknown as Promise<{ job: { id: string } }>;
+  for (const bad of [{strength: 101}, {brandMaskPercent: 19}, {appStubPercent: -1}])
+    await assert.rejects(start(bad));
+  const empty = await db`select id from applications where org_id=${actor.org_id} and package='test.batch.controls'`;
+  assert.equal(empty.length, 0);
+  for (const omit of [false, true]) {
+    const { job } = await start(omit ? {
+      strength: 0, appStubPercent: 0, elements: { Логотип: "excluded", Объекты: "required" },
+    } : {});
+    await db`update tasks set created_at='1960-01-01'::timestamptz where job_id=${job.id}`;
+    failNext = omit;
+    await processOne();
+    await processOne();
+    const rows = await db`select input,status from tasks where job_id=${job.id}`;
+    assert.deepEqual(rows.map(row=>row.status).sort(), ["completed", omit ? "failed" : "completed"]);
+    for (const {input: task} of rows) {
+      const brief = JSON.parse(task.prompt);
+      assert.equal(brief.brandStrength, omit ? 0 : 91);
+      assert.equal(brief.brandMasking.enabled, !omit);
+      assert.equal(brief.appStub.strengthPercent, omit ? 0 : 35);
+      assert.equal(brief.creativeText.locale, "de-DE");
+      assert.equal(brief.objects.details, "TEST Compass");
+      assert.deepEqual(task.refs, []);
+      if (omit) {
+        assert.match(brief.brandMasking.instruction, /Omit all logos/);
+        assert.equal(task.preparation.reason, "disabled");
+        assert.equal(brief.facts, undefined);
+      } else {
+        assert.equal(brief.brandMasking.coveragePercent, 65);
+        assert.equal(brief.facts, "Карта маршрутов");
+        assert.equal(task.preparation, undefined);
+      }
+    }
+  }
+});

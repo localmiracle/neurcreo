@@ -437,7 +437,10 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                   maskPercent +
                   " percent of the mark area—not much less and not a full wipe. This applies to the main logo AND any secondary logos on clothing, jerseys, shirts, caps, balls, stadium boards, banners or props—no clean unmodified trademark print on apparel. Break clean edges of every lockup. Do not leave a crisp brand mark anywhere in the image. Do not invent a substitute mark. Prefer the supplied brand reference for the real logo shape.",
               }
-            : visual ? {
+            : visual && x.elements["Логотип"] === "excluded" ? {
+                enabled: false,
+                instruction: "Omit all logos, brand names and wordmarks, including secondary marks.",
+              } : visual ? {
                 enabled: false,
                 instruction: "Show any requested logo completely intact, sharply focused and unobstructed. Keep all effects behind the mark. Never blur, cover, crop, fade or fragment the wordmark.",
               } : undefined;
@@ -510,11 +513,11 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           sourceListing:
             source?.kind === "metadata" ? source.payload : undefined,
           guidance: x.prompt,
-          brandStrength: x.strength,
+          brandStrength: visual ? x.strength : undefined,
           brandMasking,
           appStub,
           creativeText,
-          elements: x.elements,
+          elements: visual ? x.elements : undefined,
           elementInstructions: visual ? elementInstructions(x.elements) : undefined,
           objects,
           exportSize: [width, height],

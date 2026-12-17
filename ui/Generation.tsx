@@ -1,9 +1,9 @@
 "use client";
 import { SceneFields } from "./SceneFields";
 import { sceneSettings, effectiveScene } from "@/lib/creative-scene";
-import { BrandSearch, ThemeOnlyToggle } from "./BrandPreparation";
+import { ThemeOnlyToggle } from "./BrandPreparation";
 import { supportsThemeOnly, themeOnlyFields } from "@/lib/theme-only";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
 import {
   type Context,
@@ -22,41 +22,8 @@ import LocalePicker, { LocaleOptions } from "./LocalePicker";
 import { mockupFrame, presetSizes } from "@/lib/schema";
 import { tr } from "@/lib/i18n";
 import { isTemporaryPackage } from "@/lib/listing-options";
-import { localeName, playLocales } from "@/lib/locales";
-const elementControls = [
-  {
-    key: "Логотип",
-    hint: "Фирменный знак или название бренда",
-  },
-  {
-    key: "Персонаж",
-    hint: "Люди и маскоты",
-  },
-  {
-    key: "Объекты",
-    hint: "Декор и игровые предметы",
-  },
-  {
-    key: "Фон",
-    hint: "Окружение главного объекта",
-  },
-  {
-    key: "Текст",
-    hint: "Надпись помимо названия бренда",
-  },
-] as const;
-const elementModes = [
-  ["auto", "Авто", "Модель решает"],
-  ["required", "Добавить", "Обязательно в кадре"],
-  ["excluded", "Убрать", "Не показывать"],
-  ["preserve", "Сохранить", "Как на референсе"],
-] as const;
-const objectExamples: Record<string, string> = {
-  required: "Например, золотые монеты слева от знака",
-  excluded: "Например, слот-машину и рулетку",
-  preserve: "Например, сундук справа как на референсе",
-};
-
+import { CreativeFields, useCreativeOptions } from "./CreativeFields";
+import { playLocales } from "@/lib/locales";
 export default function Generation({
   type,
   app,
@@ -89,14 +56,9 @@ export default function Generation({
   const [description, setDescription] = useState(() => descriptionOptions(initial));
   const [field, setField] = useState(String(initial?.field || "all"));
   const writesFull = field === "all" || field === "full";
-  const initialElements = initial?.elements as Record<string, string> | undefined;
-  const [controls,setControls] = useState<Record<string,string>>(initialElements || {});
-  const controlId = useId();
-  const objectMode = controls["Объекты"] || "auto";
-  const hideLogo = controls["Логотип"] === "excluded";
-  const hideCopy = controls["Текст"] === "excluded";
+  const creative = useCreativeOptions(initial);
+  const { controls, stubEnabled } = creative;
   const [scene,setScene] = useState(() => sceneSettings(initial?.scene));
-  const [objectDetails, setObjectDetails] = useState(String(initial?.objectDetails || ""));
   const screenUpload = useRef(false);
   const attempt = useRef<{ fingerprint: string; requestKey: string } | null>(null);
   const [uploadedScreens, setUploadedScreens] = useState<Entity[]>(() =>
@@ -136,27 +98,13 @@ export default function Generation({
       (initial?.locales as string[]) || (source?.locale ? [source.locale] : []),
     ),
     [count, setCount] = useState(Number(initial?.count || 1)),
-    [strength, setStrength] = useState(Number(initial?.strength ?? 65)),
     [refids, setRefids] = useState<string[]>((initial?.refs as string[]) || []),
     [screenIds, setScreenIds] = useState<string[]>(
       (initial?.screens as string[]) ||
         (source?.kind === "screenshot" && source.payload.source === "upload" ? [source.id] : []),
     ),
-    [searchBrand, setSearchBrand] = useState(initial?.searchBrand !== false),
-    [auto, setAuto] = useState(initial?.useBrandRefs !== false),
-    [obscureBrand, setObscureBrand] = useState(!!initial?.obscureBrandMark),
-    [brandMaskPercent, setBrandMaskPercent] = useState(
-      Number(initial?.brandMaskPercent ?? 55),
-    ),
     [themeOnlyChoice, setThemeOnly] = useState(initial?.themeOnly === true),
     [prompt, setPrompt] = useState(String(initial?.prompt || "")),
-    [appStubStyle, setAppStubStyle] = useState(!!initial?.appStubStyle),
-    [appStubPercent, setAppStubPercent] = useState(
-      initial?.themeOnly ? 70 : Number(initial?.appStubPercent ?? 70),
-    ),
-    [creativeTextLocale, setCreativeTextLocale] = useState(
-      String(initial?.creativeTextLocale || "en-US"),
-    ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [presetName, setPresetName] = useState(""),
@@ -164,7 +112,6 @@ export default function Generation({
     [page, setPage] = useState(1);
   const canUseTheme = !source && supportsThemeOnly(types);
   const themeOnly = canUseTheme && themeOnlyChoice;
-  const stubEnabled = appStubStyle && appStubPercent > 0;
   const apps = useLoad<Page>(
     "applications?size=100&page=" + page + "&q=" + encodeURIComponent(search),
     ctx.revision,
@@ -363,17 +310,11 @@ export default function Generation({
         count,
         locales: requestedLocales.length ? requestedLocales : undefined,
         addMissingLocales: canAddLocales && requestedLocales.length > 0,
-        strength,
+        ...(aiVisual && creative.settings),
         refs: aiVisual || types.includes("reference-analysis") ? refids : [],
         screens: mockup ? orderedScreens : [],
-        searchBrand,
         scene: sceneOptions,
-        useBrandRefs: mockup && !aiVisual ? false : auto,
-        obscureBrandMark: aiVisual && !hideLogo && obscureBrand,
-        brandMaskPercent: aiVisual && !hideLogo && obscureBrand ? brandMaskPercent : 55,
-        appStubStyle: aiVisual ? appStubStyle : false,
-        appStubPercent: aiVisual && appStubStyle ? appStubPercent : 70,
-        creativeTextLocale: aiVisual ? creativeTextLocale : "en-US",
+        ...(!aiVisual && mockup ? { useBrandRefs: false } : {}),
         width: mockup && !aiVisual ? mockupFrame[0] : +(f.get("width") || 1024),
         height: mockup && !aiVisual ? mockupFrame[1] : +(f.get("height") || 1024),
         field: types.includes("metadata") ? field : "all",
@@ -386,10 +327,6 @@ export default function Generation({
         } : {}),
         prompt: f.get("prompt") || "",
         review: f.has("review"),
-        elements: Object.fromEntries(
-          elementControls.map(({ key }) => [key, f.get(key) || "auto"]),
-        ),
-        objectDetails: aiVisual && objectMode !== "auto" ? objectDetails : "",
         ...(themeOnly ? themeOnlyFields(types) : {}),
       };
       const stayInContext = () => {
@@ -751,127 +688,9 @@ export default function Generation({
         {canUseTheme && <ThemeOnlyToggle enabled={themeOnly} change={setThemeOnly}
           busy={busy} withText={types.includes("metadata")} />}
         {aiVisual && !themeOnly && (
-          <>
-            <Field title={"Соответствие стилю бренда · " + strength + " / 100"}>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={strength}
-                onChange={(e) => setStrength(+e.target.value)}
-              />
-            </Field>
-            <Field title="Язык текста на креативе">
-              <select
-                value={hideCopy ? "none" : creativeTextLocale}
-                onChange={(e) => setCreativeTextLocale(e.target.value)}
-                disabled={busy || hideCopy}
-              >
-                <option value="en-US">{localeName("en-US")} (en-US)</option>
-                <option value="en-GB">{localeName("en-GB")} (en-GB)</option>
-                <option value="ru-RU">{localeName("ru-RU")} (ru-RU)</option>
-                {[...new Set([...(single?.locales || []), ...(creativeTextLocale === "none" ? [] : [creativeTextLocale])])]
-                  .filter((code) => !["en-US", "en-GB", "ru-RU"].includes(code))
-                  .map((code) => (
-                    <option key={code} value={code}>
-                      {localeName(code)} ({code})
-                    </option>
-                  ))}
-                <option value="none" disabled={["required","preserve"].includes(controls["Текст"])}>Без текста на картинке</option>
-              </select>
-            </Field>
-            <p className="muted">
-              {hideCopy ? tr("Дополнительный текст выключен в контроле элементов.") :
-                hideLogo ? tr("Логотип выключен в контроле элементов.") : "Название бренда сохраняет исходное написание."}
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={auto}
-                onChange={(e) => setAuto(e.target.checked)}
-              />{" "}
-              Подбирать активные референсы бренда
-            </label>
-            {!stubEnabled && !source && !refids.length && (
-              <BrandSearch enabled={searchBrand} change={setSearchBrand}
-                available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={busy} />
-            )}
-            <label className="check">
-              <input
-                type="checkbox"
-                disabled={hideLogo}
-                checked={!hideLogo && obscureBrand}
-                onChange={(e) => setObscureBrand(e.target.checked)}
-              />{" "}
-              Прикрыть логотип элементами поверх бренда
-            </label>
-            {!hideLogo && obscureBrand && (
-              <>
-                <Field
-                  title={
-                    "Закрытие логотипа · " + brandMaskPercent + " %"
-                  }
-                >
-                  <input
-                    type="range"
-                    min={20}
-                    max={90}
-                    step={5}
-                    value={brandMaskPercent}
-                    onChange={(e) =>
-                      setBrandMaskPercent(Number(e.target.value))
-                    }
-                  />
-                </Field>
-                <p className="muted">
-                  ИИ оставит бренд узнаваемым, но перекроет примерно{" "}
-                  {brandMaskPercent}% каждого знака в кадре — основной логотип и
-                  принты на одежде, формах, бортах: дым, огонь, плазма или брызги.
-                </p>
-              </>
-            )}
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={appStubStyle}
-                onChange={(e) => setAppStubStyle(e.target.checked)}
-              />{" "}
-              Стиль заглушки приложения (как казуальная игра)
-            </label>
-            {appStubStyle ? (
-              <>
-                <Field
-                  title={"Сила заглушки · " + appStubPercent + " %"}
-                >
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={appStubPercent}
-                    aria-valuetext={stubEnabled ? appStubPercent + " %" : "0 %, заглушка выключена"}
-                    onChange={(e) =>
-                      setAppStubPercent(Number(e.target.value))
-                    }
-                  />
-                </Field>
-                <p className="muted">
-                  {!stubEnabled
-                    ? "Заглушка выключена. Используем стиль бренда без темы приложения."
-                    : appStubPercent < 45
-                    ? "Лёгкий намёк на мобильную игру: едва заметный HUD, сцена в основном как обычный крео бренда."
-                    : appStubPercent < 75
-                      ? "Заметная обложка казуалки: вымышленное название и HUD смешаны с брендом и сценой."
-                      : "Сильная заглушка: кадр читается как листинг игры — название, уровни, прогресс, пазл/шестерёнки."}{" "}
-                  {stubEnabled && !hideLogo && "Можно сочетать с прикрытием логотипа."}
-                </p>
-              </>
-            ) : (
-              <p className="muted">
-                Тему приложения пропускаем.
-                {!hideLogo && !obscureBrand && " Логотип оставляем открытым."}
-              </p>
-            )}
+          <CreativeFields options={creative} busy={busy} locales={single?.locales}
+            allowSearch={!source && !refids.length}
+            searchAvailable={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)}>
             {references.length && ids.length === 1 ? (
               <div className="ref-strip">
                 {references.map((r) => (
@@ -887,59 +706,7 @@ export default function Generation({
                   ))}
               </div>
             ) : null}
-            <details className="element-controls">
-              <summary>{tr("Контроль элементов")}</summary>
-              {!stubEnabled && <p className="muted element-controls-lead">
-                {tr("Персонажей, предметы и палитру выберите в разделе «Сюжет и стиль».")}
-              </p>}
-              <div className="two">
-                {elementControls.map(({ key, hint }) => {
-                  const isObjects = key === "Объекты";
-                  const mode = controls[key] || "auto";
-                  return (
-                    <div className="element-control" key={key}>
-                      <Field title={key}>
-                        <select
-                          name={key}
-                          aria-describedby={controlId+key}
-                          disabled={busy}
-                          value={mode}
-                          onChange={(event) =>
-                            setControls({ ...controls, [key]: event.target.value })
-                          }
-                        >
-                          {elementModes.map(([value, name, note]) => (
-                            <option key={value} value={value}
-                              disabled={key === "Текст" && creativeTextLocale === "none" && (value === "required" || value === "preserve")}>
-                              {tr(name+" · "+note)}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <p className="muted element-hint" id={controlId+key}>
-                        {key === "Текст" && creativeTextLocale === "none"
-                          ? tr("Чтобы добавить текст, выберите язык креатива.") : tr(hint)}
-                      </p>
-                      {isObjects && mode !== "auto" && (
-                        <Field title="Уточнение к объектам">
-                          <textarea
-                            name="objectDetails"
-                            rows={2}
-                            maxLength={600}
-                            value={objectDetails}
-                            onChange={(event) =>
-                              setObjectDetails(event.target.value)
-                            }
-                            placeholder={tr(objectExamples[mode])}
-                          />
-                        </Field>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
-          </>
+          </CreativeFields>
         )}
         {sceneOptions && <SceneFields value={sceneOptions} change={setScene}
           batch={batch} apps={batch ? selectedApps : []} busy={busy} paired={paired} mockup={mockup} controls={aiVisual ? controls : {}} />}

@@ -948,7 +948,7 @@ export function ApplicationPage({
                   data-tour-anchor="brand-profile"
                   onClick={() => (ctx.navigate ?? nav)("brand/" + r.brand_id)}
                 >
-                  {tr("Открыть профиль")}
+                  {r.brand || tr("Открыть профиль")}
                 </button>
               </dd>
             </dl>

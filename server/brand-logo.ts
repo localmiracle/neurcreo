@@ -3,7 +3,7 @@ import { get } from "node:https";
 import { isIPv4 } from "node:net";
 import sharp from "sharp";
 
-// Restrict the optional image fetch to a single public address. Never follow redirects,
+// Restrict each page or image fetch to a single public address. Never follow redirects,
 // re-resolve the host at connect time, forward cookies, or decode an SVG.
 export function publicAddress(ip: string) {
   if (!isIPv4(ip)) return false;
@@ -23,17 +23,23 @@ export function publicAddress(ip: string) {
   );
 }
 
-export async function logoSample(url: URL, deadline: AbortSignal) {
+async function readPublic(url: URL, deadline: AbortSignal, html: boolean) {
   if (
     url.protocol !== "https:" ||
     url.port ||
     url.search ||
     url.username ||
-    url.password
+    url.password ||
+    /\.(?:example|invalid|test|localhost)$/.test(url.hostname) ||
+    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(url.hostname)
   )
     return;
   const signal = AbortSignal.any([deadline, AbortSignal.timeout(3000)]);
-  const data = await new Promise<Buffer>((resolve, reject) => {
+  const limit = html ? 384 * 1024 : 1024 * 1024;
+  const mime = html
+    ? /^text\/html(?:;|$)/i
+    : /^image\/(?:png|webp|jpeg)(?:;|$)/i;
+  return new Promise<Buffer>((resolve, reject) => {
     const stop = () => reject(new Error("Brand image unavailable"));
     signal.throwIfAborted();
     signal.addEventListener("abort", stop, { once: true });
@@ -55,15 +61,14 @@ export async function logoSample(url: URL, deadline: AbortSignal) {
           signal,
           headers: {
             Host: url.hostname,
-            Accept: "image/png, image/webp, image/jpeg",
+            Accept: html ? "text/html" : "image/png, image/webp, image/jpeg",
           },
         },
         (res) => {
           if (
             res.statusCode !== 200 ||
-            !/^image\/(?:png|webp|jpeg)(?:;|$)/i.test(
-              res.headers["content-type"] || "",
-            )
+            !mime.test(res.headers["content-type"] || "") ||
+            (!html && Number(res.headers["content-length"]) > limit)
           ) {
             res.destroy();
             return stop();
@@ -71,12 +76,17 @@ export async function logoSample(url: URL, deadline: AbortSignal) {
           let length = 0;
           const parts: Buffer[] = [];
           res.on("data", (chunk: Buffer) => {
-            length += chunk.length;
-            if (length > 1024 * 1024) {
+            if (length + chunk.length > limit) {
+              // A page header is sufficient. Never accept a truncated image.
+              if (html)
+                resolve(
+                  Buffer.concat([...parts, chunk.subarray(0, limit - length)]),
+                );
+              else stop();
               res.destroy();
-              stop();
               return;
             }
+            length += chunk.length;
             parts.push(chunk);
           });
           res.on("error", stop);
@@ -85,6 +95,15 @@ export async function logoSample(url: URL, deadline: AbortSignal) {
       ).on("error", stop);
     });
   });
+}
+
+export async function logoPage(url: URL, deadline: AbortSignal) {
+  return (await readPublic(url, deadline, true))?.toString("utf8");
+}
+
+export async function logoSample(url: URL, deadline: AbortSignal) {
+  const data = await readPublic(url, deadline, false);
+  if (!data) return;
   const header = data.subarray(0, 12).toString("hex");
   if (!/^(?:89504e470d0a1a0a|ffd8ff|52494646.{8}57454250)/.test(header)) return;
   const img = sharp(data, { limitInputPixels: 4000000, failOn: "error" });

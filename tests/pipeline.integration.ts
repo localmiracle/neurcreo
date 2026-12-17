@@ -166,6 +166,14 @@ test("Бренд, два приложения и независимая орга
     if (i) second = a.id;
     else appId = a.id;
   }
+  const { scoped } = await import("../server/db");
+  const detail = (user: Parameters<typeof scoped>[0]) => scoped(user, (t) =>
+    read(t, user, "application", new URL("http://test?app=" + appId)),
+  ) as unknown as Promise<{brand:string;brand_id:string}>;
+  const card = await detail(actor);
+  assert.equal(card.brand, "TEST Бренд");
+  assert.equal(card.brand_id, brandId);
+  await assert.rejects(detail({ ...actor, brand_scope: [] }), /не найдено/);
   await assert.rejects(
     db.begin((t) =>
       read(t, other, "application", new URL("http://test?app=" + appId)),

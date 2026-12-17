@@ -43,6 +43,7 @@ export function SelectEntity({
   type,
   name,
   defaultValue,
+  defaultLabel,
   required = true,
   blank = "Выберите…",
   onSelect,
@@ -50,27 +51,46 @@ export function SelectEntity({
   type: string;
   name: string;
   defaultValue?: string;
+  defaultLabel?: string;
   required?: boolean;
   blank?: string;
   onSelect?: (id: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [picked, setPicked] = useState<{ id: string; label: string }>();
+  const value = picked?.id ?? defaultValue ?? "";
   const { data, error } = useLoad<Page>(
     type + "?size=100&page=" + page + "&q=" + encodeURIComponent(search),
+  );
+  const pinned = value && !data?.items.some((entry) => entry.id === value);
+  const label = picked?.label || defaultLabel;
+  const detail = useLoad<Entity>(
+    pinned && !label && data
+      ? (type === "brands" ? "brand?id=" : "application?app=") + value
+      : null,
   );
   return (
     <>
       <select
         name={name}
-        onChange={(e) => onSelect?.(e.target.value)}
-        defaultValue={defaultValue || ""}
+        onChange={(e) => {
+          const id = e.target.value;
+          setPicked({ id, label: e.target.selectedOptions[0].text });
+          onSelect?.(id);
+        }}
+        value={value}
         required={required}
-        key={String(!!data) + defaultValue + page + search}
+        aria-busy={!data && !error}
       >
-        <option value="">{blank}</option>
-        {defaultValue && !data?.items.some((v) => v.id === defaultValue) && (
-          <option value={defaultValue}>Текущий выбор</option>
+        <option value="">{tr(blank)}</option>
+        {pinned && (
+          <option value={value}>
+            {label ||
+              detail.data?.name ||
+              tr(detail.error || error ? "Название недоступно" : "Загрузка…")}
+          </option>
         )}
         {data?.items.map((v) => (
           <option value={v.id} key={v.id}>
@@ -78,11 +98,15 @@ export function SelectEntity({
           </option>
         ))}
       </select>
-      {(data?.more || page > 1 || search) && (
+      {(data?.more || page > 1 || search || searching) && (
         <span className="selector-tools">
           <input
-            placeholder="Поиск в каталоге"
+            aria-label={tr("Поиск в каталоге")}
+            placeholder={tr("Поиск в каталоге")}
+            autoComplete="off"
             value={search}
+            onFocus={() => setSearching(true)}
+            onBlur={() => setSearching(false)}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
@@ -90,17 +114,21 @@ export function SelectEntity({
           />
           {page > 1 && (
             <button type="button" onClick={() => setPage(page - 1)}>
-              Назад
+              {tr("Назад")}
             </button>
           )}
           {data?.more && (
             <button type="button" onClick={() => setPage(page + 1)}>
-              Далее
+              {tr("Далее")}
             </button>
           )}
         </span>
       )}
-      {error && <small className="error-text">{error}</small>}
+      {(error || detail.error) && (
+        <small role="alert" className="error-text">
+          {error || detail.error}
+        </small>
+      )}
     </>
   );
 }
@@ -371,6 +399,7 @@ export function GeneralForm({
                   type="brands"
                   name="brand_id"
                   defaultValue={item?.brand_id}
+                  defaultLabel={item?.brand}
                 />
               </Field>
               {input("package", "Package name", item?.package, true)}
@@ -435,6 +464,7 @@ export function GeneralForm({
                     setUploadApp("");
                   }}
                   defaultValue={brand}
+                  defaultLabel={item?.brand}
                 />
               </Field>
             </div>
@@ -550,6 +580,7 @@ export function GeneralForm({
                 name="app_id"
                 type="applications"
                 defaultValue={item?.id}
+                defaultLabel={item?.name}
               />
             </Field>
             <ExportOptions />
@@ -584,6 +615,7 @@ export function GeneralForm({
                   required={false}
                   blank="Все бренды"
                   defaultValue={item?.brand_id}
+                  defaultLabel={item?.brand}
                 />
               </Field>
             </div>

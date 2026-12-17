@@ -238,8 +238,13 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
     const b = await brand(t, a, id.parse(brandId));
     rows =
       await t`select v.*,u.name author from brand_versions v join users u on u.id=v.author where brand_id=${b.id} order by version desc limit ${size + 1} offset ${offset}`;
-  } else if (path === "application") return application(t, a, id.parse(appId));
-  else if (path === "analytics") {
+  } else if (path === "application") {
+    const [row] = await t`select ap.*, b.name brand from visible_applications ap
+      join visible_brands b on b.id=ap.brand_id and b.org_id=ap.org_id
+      where ap.org_id=${org} and ap.id=${id.parse(appId)}`;
+    check(row, 404, "Приложение не найдено");
+    return row;
+  } else if (path === "analytics") {
     const days = [7, 14, 30, 90].includes(Number(params.get("days")))
       ? Number(params.get("days"))
       : 30;

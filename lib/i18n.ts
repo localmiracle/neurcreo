@@ -19,7 +19,8 @@ const en: Record<string, string> = {
   "Референсы из библиотеки": "Library references",
   "Стиль из профиля бренда": "Brand profile style",
   "Подготовка бренда": "Preparing brand references",
-  "Логотип и стиль из поиска": "Logo and style from search",
+  "Сохранённый логотип из поиска": "Saved logo from search",
+  "Логотип из поиска": "Logo from search",
   "Стиль из поиска": "Style from search",
   "Дизайн казино по названию": "Casino design based on the name",
   "Выберите приложение": "Choose an app",
@@ -84,8 +85,8 @@ const en: Record<string, string> = {
   "18+. Только для совершеннолетних.": "18+. For adults only.",
   "По умолчанию предупреждение зависит от языка. Свой текст добавится без перевода во все выбранные локали.": "The default disclaimer follows the listing language. Custom text is used verbatim for all selected locales.",
   "Тур по студии": "Studio tour",
-  "Нажмите «Открыть профиль» в параметрах листинга. Здесь команда хранит правила бренда.":
-    "Select Open profile in the listing details to find the brand guidelines.",
+  "Нажмите на название бренда в параметрах листинга, чтобы открыть его профиль.":
+    "Select the brand name in the listing details to open its profile.",
   "Профиль открыт. Здесь можно сверить тон текстов, ключевые слова и визуальные референсы.":
     "The brand profile is open. Check the writing style, keywords and visual references here.",
   "Введите название бренда в строке поиска и нажмите Enter.":
@@ -138,6 +139,9 @@ const en: Record<string, string> = {
     "This control is unavailable. Retry or skip this step.",
   "Загружаем рабочую область…": "Loading workspace…",
   "Открыть профиль": "Open profile",
+  "Поиск в каталоге": "Search catalog",
+  "Название недоступно": "Name unavailable",
+  "Загрузка…": "Loading…",
   "Открыть редактор": "Open editor",
   Реестр: "Registry",
   "По версиям": "By version",
@@ -164,6 +168,8 @@ const en: Record<string, string> = {
   "Перейти к шагу": "Jump to step",
   "Завершить тур": "Finish tour",
   Далее: "Next",
+  Назад: "Back",
+  "Выберите…": "Choose…",
   "Профиль бренда": "Brand profile",
   "Графика для листинга": "Listing artwork",
   "Тексты по локалям": "Listing languages",

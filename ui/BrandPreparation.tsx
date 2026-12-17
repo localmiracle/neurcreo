@@ -53,12 +53,16 @@ const reasons = {
 
 export function BrandOrigin({ value }: { value: unknown }) {
   if (!value || typeof value !== "object") return null;
-  const { mode, sources, reason, logo } = value as Preparation;
+  const { mode, sources, reason, logo, indexed } = value as Preparation;
   const label = {
     library: "Референсы из библиотеки",
     profile: "Стиль из профиля бренда",
     search: "Подготовка бренда",
-    web: logo ? "Логотип и стиль из поиска" : "Стиль из поиска",
+    web: indexed
+      ? "Сохранённый логотип из поиска"
+      : logo
+        ? "Логотип из поиска"
+        : "Стиль из поиска",
     fallback: "Дизайн казино по названию",
   }[mode];
   if (!label) return null;

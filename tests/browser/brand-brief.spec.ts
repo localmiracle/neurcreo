@@ -189,11 +189,100 @@ test("KG999 · тема приложения, прикрытие логотип�
   );
   await page.reload();
   await expect(
-    page.getByText("Логотип и стиль из поиска", { exact: true }),
+    page.getByText("Логотип из поиска", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /Источник 1/ })).toHaveAttribute(
     "href",
     "https://kg999.example/",
   );
   await expect(page.locator(".brand-note a")).toHaveCount(1);
+});
+
+test("Бренд из JSON виден за пределами первой сотни и сохраняется при поиске", async ({
+  page,
+}) => {
+  const id = randomUUID().slice(0, 8);
+  const post = async (path: string, data: unknown) => {
+    const res = await page.request.post("/api/" + path, {
+      headers: { "X-Studio-Request": "1" },
+      data,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    return res.json();
+  };
+  await post("register", {
+    name: "TEST",
+    email: id + "@example.invalid",
+    password: "TEST-only-password-456",
+    organization: "TEST " + id,
+  });
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    name: "TEST app " + i,
+    package: "test.json.n" + i,
+    brand: "Alpha " + String(i).padStart(3, "0"),
+    facts: "TEST",
+  }));
+  rows.push({
+    name: "Safecasino: Crystal Cove",
+    package: "test.json.crystal",
+    brand: "Safecasino",
+    facts: "TEST",
+  });
+  const result = await post("import-apps", {
+    input: JSON.stringify(rows),
+    forGeneration: false,
+  });
+  const app = result.apps.find(
+    (r: { package: string }) => r.package === "test.json.crystal",
+  );
+  await page.goto("/#application/" + app.id + "/overview");
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
+  await expect(page.locator("[data-tour-anchor=brand-profile]")).toHaveText(
+    "Safecasino",
+  );
+  await page
+    .getByRole("button", { name: "Редактировать", exact: true })
+    .click();
+  const select = page.locator('select[name="brand_id"]');
+  const current = select.locator("option:checked");
+  await expect(current).toHaveText("Safecasino");
+  await expect(select).toHaveValue(app.brand_id);
+  const filter = page.getByPlaceholder("Поиск в каталоге");
+  await expect(filter).toBeVisible();
+  for (const [width, height] of [
+    [1920, 1080],
+    [1440, 900],
+    [1280, 800],
+    [1024, 768],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await select.focus();
+    await expect(select).toBeFocused();
+    await expect(current).toHaveText("Safecasino");
+    expect(await select.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    if (process.env.MOCKUP_CAPTURES)
+      await page.screenshot({
+        path: path.join(process.env.MOCKUP_CAPTURES, "app-card-" + width + ".png"),
+      });
+  }
+  await page.getByRole("button", { name: "Далее", exact: true }).click();
+  await expect(select.locator("option", { hasText: "Alpha 100" })).toHaveCount(
+    1,
+  );
+  await expect(current).toHaveText("Safecasino");
+  await select.selectOption({ label: "Alpha 100" });
+  await filter.fill("nothing");
+  await expect(select.locator("option")).toHaveCount(2);
+  await expect(current).toHaveText("Alpha 100");
+  await filter.fill("Safecasino");
+  await expect(select.locator("option", { hasText: "Safecasino" })).toHaveCount(
+    1,
+  );
+  await expect(current).toHaveText("Alpha 100");
+  await select.selectOption(app.brand_id);
+  await filter.clear();
+  await expect(filter).toBeFocused();
+  await expect(current).toHaveText("Safecasino");
+  await expect(select).toHaveValue(app.brand_id);
 });

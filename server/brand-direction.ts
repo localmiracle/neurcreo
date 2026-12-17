@@ -79,6 +79,7 @@ export type Preparation = {
   sources?: string[];
   model?: string;
   cached?: boolean;
+  indexed?: boolean;
   logo?: boolean;
 };
 

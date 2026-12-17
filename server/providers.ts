@@ -1,4 +1,6 @@
 import { z } from "zod";
+import sharp from "sharp";
+import { imageIssue, imageAdvice, type ImageIssue, type ImageRecovery } from "./image-failures";
 import { check, json, type Actor, type Tx } from "./db";
 import { decrypt, encrypt } from "./auth";
 import { settingsInput, listing } from "../lib/schema";
@@ -44,7 +46,7 @@ export async function configure(t: Tx, a: Actor, body: unknown) {
   await t`insert into integrations(org_id,provider,config,cipher) values(${a.org_id},${cfg.provider},${json(cfg)},${cipher}) on conflict(org_id,provider) do update set config=excluded.config,cipher=case when ${key !== undefined} then excluded.cipher else integrations.cipher end`;
 }
 export class VendorError extends Error {
-  constructor(public code: number, stage?: string) {
+  constructor(public code: number, stage?: string, public issue?: ImageIssue) {
     super("Сервис вернул HTTP " + code + (stage ? " · " + stage : ""));
   }
 }
@@ -56,20 +58,9 @@ async function call(url: string, init: RequestInit) {
     redirect: "error",
   });
   if (!res.ok) {
-    // Surface only known categories. Provider messages may echo prompts or credentials.
-    if (res.status === 400 && url.includes("/images/")) {
-      const problem = await res.json().catch(() => null);
-      const param = problem?.error?.param;
-      const code = problem?.error?.code;
-      let help = "Проверьте параметры изображения и выбранную модель.";
-      if (code === "content_policy_violation") help = "Провайдер отклонил содержание запроса. Проверьте задание и референсы.";
-      else if (param === "mask") help = "Проверьте маску и размеры исходного изображения.";
-      else if (param === "size") help = "Провайдер отклонил размер изображения.";
-      else if (param === "model") help = "Проверьте графическую модель в настройках.";
-      else if (param === "prompt") help = "Проверьте текст задания и его длину.";
-      else if (typeof param === "string" && /^image(\[\d*\])?$/.test(param))
-        help = "Проверьте формат и размер исходного изображения и референсов.";
-      throw new VendorError(res.status,help);
+    if ((res.status === 400 || res.status === 429) && url.includes("/images/")) {
+      const issue = await imageIssue(res);
+      throw new VendorError(res.status, imageAdvice(issue), issue);
     }
     throw new VendorError(res.status);
   }
@@ -90,6 +81,7 @@ export type RequestData = {
   source?: string;
   webLogo?: Buffer;
   themeOnly?: boolean;
+  imageRecovery?: ImageRecovery;
   width: number;
   height: number;
   locale: string;
@@ -215,6 +207,20 @@ export async function generate(req: RequestData, key: string): Promise<Output> {
     413,
     "Слишком большой набор референсов",
   );
+  if (req.imageRecovery === "png" && req.provider === "openai") {
+    check(!req.maskKey && !req.source && refs.length, 422, "Не удалось восстановить набор референсов");
+    let total = 0;
+    for (const ref of refs) {
+      // Work on a private copy. Keep the order, aspect ratio and transparency.
+      const converted = await sharp(ref.buffer, { limitInputPixels: 24_000_000 })
+        .rotate().toColourspace("srgb").png().toBuffer().catch(() => null);
+      check(converted, 422, "Не удалось прочитать референс. Замените повреждённое изображение.");
+      total += converted.length;
+      check(total <= 28 * 1024 * 1024, 413, "После преобразования в PNG референсы превышают 28 МБ.");
+      ref.buffer = converted;
+      ref.mime = "image/png";
+    }
+  }
   if (req.provider === "gemini") {
     const parts = [
       { text: req.prompt },
@@ -315,7 +321,7 @@ export async function generate(req: RequestData, key: string): Promise<Output> {
     size:
       (panorama || concept) && quality
         ? req.width + "x" + req.height
-        : quality && req.kind === "banner" && !req.maskKey
+        : quality && req.kind === "banner" && !req.maskKey && req.imageRecovery !== "landscape"
         ? "1536x752"
         : req.width > req.height
         ? "1536x1024"

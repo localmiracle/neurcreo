@@ -57,7 +57,7 @@ export function Automation({ ctx }: { ctx: Context }) {
   }, []);
   const st = useLoad<Page>("jobs?page=" + page + "&compact=1", tick + ctx.revision),
     tasks = useLoad<Page>(
-      job ? "tasks?job=" + job + "&page=" + taskPage : null,
+      job ? "tasks?job=" + job + "&errorsFirst=1&page=" + taskPage : null,
       tick + ctx.revision,
     ),
     presets = useLoad<Page>("presets", ctx.revision);
@@ -189,10 +189,17 @@ export function Automation({ ctx }: { ctx: Context }) {
                       <td>
                         <div className="job-status-cell">
                           <Badge value={jobStatus(j)} />
+                          {!!j.retrying && <small className="muted">{tr("Повторная попытка")} · {j.retrying}</small>}
                           {j.failed > 0 && j.error && (
-                            <p className="job-error" title={j.error}>
-                              {j.error}
-                            </p>
+                            <button type="button" className="link job-issue" title={j.error}
+                              onClick={() => {setJob(j.id); setTaskPage(1);}}>
+                              {j.failed_kind && <span className="job-issue-name">
+                                {label(j.failed_kind)}{j.failed_app && <> · <bdi>{j.failed_app}</bdi></>}
+                              </span>}
+                              <span className="job-error">
+                                {j.error.replace(/^Сервис вернул HTTP (400|429) · /, "").split(" ID запроса req_")[0]}
+                              </span>
+                            </button>
                           )}
                           {j.failed > 0 && !j.error && (
                             <button
@@ -278,7 +285,7 @@ export function Automation({ ctx }: { ctx: Context }) {
               <Loading error={tasks.error} />
             ) : (
               tasks.data.items.map((t) => (
-                <details key={t.id}>
+                <details key={t.id} open={t.status === "failed"}>
                   <summary>
                     {t.app} · {label(t.kind)} · {label(t.status)}
                   </summary>

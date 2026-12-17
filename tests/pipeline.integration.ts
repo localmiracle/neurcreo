@@ -1581,3 +1581,90 @@ test("Быстрый импорт проверяет проценты и пер�
     }
   }
 });
+
+test("TEST HTTP 400 · восстановление баннера с двумя JPEG, без дубликата иконки и подмены запроса", async () => {
+  const savedFetch = globalThis.fetch;
+  const brand = await go("brands", { name: "TEST Pair", profile: {} });
+  const app = await go("applications", { brand_id: brand.id, name: "TEST Pair", package: "test.recover.pair",
+    facts: "Карта", locales: ["ru-RU"] });
+  await go("integrations", { provider:"openai", key:"TEST-only", imageModel:"gpt-image-2", textModel:"fixture-text", multi:true });
+  for (const [kind,width,height] of [["logo",512,512],["banner",1024,500]] as const) {
+    const file = await sharp(mockupShot).resize(width,height).jpeg().toBuffer();
+    const form = new FormData();
+    form.set("brand_id",brand.id);
+    form.set("kind",kind);
+    form.set("name","TEST "+kind);
+    form.set("file",new Blob([new Uint8Array(file)],{type:"image/jpeg"}),"TEST.jpg");
+    await db.begin(t=>upload(t,actor,form));
+  }
+  try {
+    for(const mode of ["png","landscape","temporary","moderation","unknown"]){
+      const job = await go("jobs",params(["icon","banner"],{apps:[app.id],useBrandRefs:true,appStubStyle:true,appStubPercent:20,
+        strength:50,obscureBrandMark:true,brandMaskPercent:70}));
+      await db`update tasks set created_at='1950-01-01'::timestamptz where job_id=${job.id}`;
+      const sent:FormData[]=[];
+      globalThis.fetch=async (url,init)=>{
+        assert.ok(String(url).endsWith("/images/edits"));
+        assert.ok(init?.body instanceof FormData);
+        const body = init.body;
+        if(body.get("size")!=="1024x1024"){
+          sent.push(body);
+          if(sent.length===1 || mode==="temporary"){
+            const error= mode==="landscape"?{param:"size"}: {code:({png:"invalid_image_format",temporary:"server_error",
+              moderation:"moderation_blocked",unknown:"TEST_PRIVATE"})[mode]};
+            return Response.json({error:{...error,message:"TEST_PRIVATE"}},{status:400,headers:{"retry-after":"31"}});
+          }
+        }
+        return savedFetch(url,init);
+      };
+      await processOne();
+      await processOne();
+      const rows=async()=>db`select *,available_at>now()+interval '20s' as delayed from tasks where job_id=${job.id} order by kind`;
+      const [banner,icon]=await rows();
+      assert.equal(icon.status,"completed");
+      assert.equal(banner.input.lastImageIssue.reason, mode==="png"?"format":mode==="landscape"?"size":mode);
+      assert.doesNotMatch(JSON.stringify(banner),/TEST_PRIVATE/);
+      assert.equal(sent.length,1);
+      const {scoped}=await import("../server/db");
+      const queue=await scoped(actor, t=>read(t,actor,"jobs",new URL("http://test?compact=1"))) as {items:{id:string,failed_app:string,failed_kind:string,retrying:number,failed:number}[]};
+      const current=queue.items.find(j=>j.id===job.id)!;
+      if(mode==="moderation" || mode==="unknown"){
+        assert.equal(banner.status,"failed");
+        assert.equal(current.failed_kind,"banner");
+        assert.equal(current.failed_app,"TEST Pair");
+        assert.equal(current.retrying,0);
+        continue;
+      }
+      assert.equal(current.retrying,1);
+      assert.equal(current.failed,0);
+      assert.equal(banner.status,"queued");
+      assert.equal(banner.error,null);
+      assert.equal(banner.finished_at,null);
+      assert.equal(banner.delayed,true);
+      await db`update tasks set available_at=now() where id=${banner.id}`;
+      await processOne();
+      const [result,unchanged] = await rows();
+      assert.equal(sent.length,2);
+      assert.equal(result.status,mode==="temporary"?"failed":"completed");
+      assert.equal(result.attempts,2);
+      assert.equal(unchanged.attempts,1);
+      assert.equal(unchanged.result_id,icon.result_id);
+      assert.equal(sent[1].get("quality"),"high");
+      assert.equal(sent[1].get("prompt"),sent[0].get("prompt"));
+      assert.equal(sent[1].get("size"),mode==="landscape"?"1536x1024":"1536x752");
+      const files=sent[1].getAll("image[]") as File[];
+      assert.equal(files.length,2);
+      for(const [index,f] of files.entries()){
+        assert.equal(f.type,mode==="png"?"image/png":"image/jpeg");
+        assert.equal((await sharp(Buffer.from(await f.arrayBuffer())).metadata()).width,index===0?512:1024);
+      }
+      if(mode!=="temporary"){
+        assert.equal(result.error,null);
+        const [m]=await db`select payload from materials where id=${result.result_id}`;
+        assert.equal(m.payload.width,1024);
+        assert.equal(m.payload.height,500);
+        assert.equal(m.payload.refs.length,2);
+      }
+    }
+  } finally { globalThis.fetch=savedFetch; }
+});

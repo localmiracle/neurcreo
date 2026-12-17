@@ -5,6 +5,7 @@ export const uiLocale = (): UiLocale =>
     ? "en"
     : "ru";
 const en: Record<string, string> = {
+  "Повторная попытка": "Retry in progress",
   "Иконка и баннер": "Icon and banner",
   "Настройки для всей партии": "Settings for the entire batch",
   "Соответствие стилю бренда": "Brand fidelity",

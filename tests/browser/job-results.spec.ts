@@ -32,12 +32,17 @@ test("Результаты пакета, выбор приложения, ZIP и
     import {processOne} from "./server/jobs.ts";
     import {db} from "./server/db.ts";
     const pixels = await sharp("public/art/atlas-ridge.webp").resize(800,800).png().toBuffer();
+    let fail = process.env.TEST_REPAIR!=="yes";
     globalThis.fetch=async (target,init)=>{
       if(init.headers.Authorization!=="Bearer TEST-only" || !String(target).endsWith("/images/generations")) throw Error("Unexpected fixture request");
+      if(fail && JSON.parse(init.body).size==="1536x1024"){
+        fail=false;
+        return Response.json({error:{param:"prompt",message:"TEST_PRIVATE"}},{status:400});
+      }
       return Response.json({data:[{b64_json:pixels.toString("base64")}]});
     };
     await db.unsafe("update tasks set created_at='1990-01-01' where job_id=$1",[process.env.RESULT_JOB]);
-    for(let i=0;i<12;i++)if(!await processOne())throw Error("Missing task");
+    for(let i=0;i<(process.env.TEST_REPAIR==="yes"?1:12);i++)if(!await processOne())throw Error("Missing task");
     await db.end();
   `;
   execFileSync(process.execPath,["--import","tsx","--input-type=module","-e",fixture],{
@@ -67,6 +72,24 @@ test("Результаты пакета, выбор приложения, ZIP и
   await page.getByRole("button",{name:"Закрыть тур",exact:true}).click();
   const row=page.locator(".jobs-table tbody tr").first();
   const btn=(name:string)=>row.getByRole("button",{name,exact:true});
+  await expect(row).toContainText("11 / 12");
+  const problem = row.locator(".job-issue");
+  await expect(problem).toContainText("Feature Graphic");
+  await expect(problem).toContainText("Проверьте текст");
+  await expect(row).not.toContainText("TEST_PRIVATE");
+  await capture("failed-image",page.locator(".jobs-table"));
+  await problem.press("Enter");
+  const history=page.getByRole("dialog",{name:"История задания"});
+  await expect(history.locator("details").first().locator(".alert")).toContainText("HTTP 400");
+  await page.keyboard.press("Escape");
+  const retryResponse = page.waitForResponse(r=>r.url().endsWith("/api/job-action"));
+  await btn("Повторить ошибки").click();
+  expect((await retryResponse).ok()).toBe(true);
+  execFileSync(process.execPath,["--import","tsx","--input-type=module","-e",fixture],{
+    env:{...process.env,RESULT_JOB:job.id,TEST_REPAIR:"yes"},timeout:60000});
+  await page.reload();
+  await expect(row).toContainText("12 / 12");
+  await expect(problem).toHaveCount(0);
   await expect(row.locator(".job-preview")).toHaveCount(8);
   await expect(row.locator(".job-preview-more")).toHaveText("+4");
   const compact = (await (await page.request.get("/api/jobs?compact=1")).json()).items[0];

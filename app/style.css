@@ -2514,6 +2514,21 @@ details.listing-preview:not([open]) summary {
   gap: 4px;
   max-width: 280px;
 }
+.job-status-cell .job-issue {
+  display: grid;
+  gap: 2px;
+  padding: 2px 0;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.job-issue-name {
+  font-size: 12px;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+.job-issue:hover .job-issue-name { text-decoration: underline; }
 .job-error {
   margin: 0;
   font-size: 12px;
@@ -2534,7 +2549,7 @@ details.listing-preview:not([open]) summary {
 @media (max-width: 900px) {
   .jobs-table tr:has(.job-error) { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .jobs-table .job-status-cell { align-items: flex-end; max-width: 100%; }
-  .jobs-table .job-error { text-align: right; max-width: 100%; }
+  .jobs-table .job-issue, .jobs-table .job-error { text-align: right; max-width: 100%; }
 }
 .gallery-toolbar .actions { justify-content: flex-end; flex-wrap: wrap; }
 @media (max-width: 630px) {

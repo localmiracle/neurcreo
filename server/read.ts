@@ -140,13 +140,13 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
         select j.* from visible_jobs j where j.org_id=${org}
         order by j.created_at desc,j.id desc limit ${size + 1} offset ${offset}
       )
-      select j.*,stats.*,images.preview_count,images.previews,ap.name app
+      select j.*,stats.*,images.preview_count,images.previews,ap.name app,
+        issue.error,issue.failed_kind,issue.failed_app
       from recent j cross join lateral (
         select count(distinct k.app_id)::int app_count,count(*)::int total,
           count(*) filter(where k.status='completed')::int done,
           count(*) filter(where k.status='failed')::int failed,
-          (array_agg(k.error order by k.finished_at desc nulls last,k.created_at desc)
-            filter(where k.status='failed' and nullif(btrim(k.error),'') is not null))[1] as error,
+          count(*) filter(where k.status in ('queued','running') and k.input ? 'lastImageIssue')::int retrying,
           count(*) filter(where k.status='cancelled')::int cancelled,
           count(*) filter(where k.status='running')::int running,
           (array_agg(k.app_id order by k.created_at,k.id) filter(where k.app_id is not null))[1] as app_id
@@ -166,6 +166,12 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
           where k.job_id=j.id and k.status='completed' and k.kind='mockup'
         ) files
       ) images
+      left join lateral (
+        select k.error,k.kind failed_kind,a.name failed_app
+        from tasks k left join visible_applications a on a.id=k.app_id and a.org_id=j.org_id
+        where stats.failed>0 and k.job_id=j.id and k.status='failed' and nullif(btrim(k.error),'') is not null
+        order by k.finished_at desc nulls last,k.created_at desc,k.id limit 1
+      ) issue on true
       left join visible_applications ap on ap.id=stats.app_id and ap.org_id=j.org_id
       where stats.total>0 order by j.created_at desc,j.id desc`;
   else if (path === "tasks") {
@@ -175,7 +181,9 @@ export async function read(t: Tx, a: Actor, path: string, url: URL) {
         (k.result_id is not null and not exists(select 1 from visible_materials m where m.org_id=j.org_id and m.id=k.result_id)) result_missing,
         exists(select 1 from visible_materials m where m.org_id=j.org_id and m.id=k.result_id
           and m.payload->>'key' is not null and m.payload->>'preview' is not null) as has_preview
-        from tasks k join visible_jobs j on j.id=k.job_id left join visible_applications ap on ap.id=k.app_id left join visible_brands b on b.id=k.reference_brand where j.org_id=${org} and j.id=${job} order by k.created_at,k.id limit ${size + 1} offset ${offset}`;
+        from tasks k join visible_jobs j on j.id=k.job_id left join visible_applications ap on ap.id=k.app_id left join visible_brands b on b.id=k.reference_brand where j.org_id=${org} and j.id=${job}
+        order by case when ${params.get("errorsFirst")==="1"} and k.status='failed' then k.finished_at end desc nulls last,
+        k.created_at,k.id limit ${size + 1} offset ${offset}`;
   } else if (path === "knowledge")
     rows =
       await t`select * from visible_knowledge where org_id=${org} and (title ilike ${search} or body ilike ${search}) order by title limit ${size + 1} offset ${offset}`;

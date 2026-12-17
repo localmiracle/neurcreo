@@ -2,6 +2,7 @@ import { brandPlan, direction, displayBrand, elementInstructions, type Preparati
 import { sceneBrief, type SceneContext } from "./creative-scene";
 import { effectiveScene, sceneForApp } from "../lib/creative-scene";
 import { normalizeThemeOnly, verifiedTheme, themeOnlyBrief } from "./theme-only";
+import { recoveryFor } from "./image-failures";
 import { researchBrand } from "./brand-search";
 import { ageNote, isTemporaryPackage, packageCount, withoutNotice, withNotice } from "../lib/listing-options";
 import { listingGuidance } from "../lib/aso-guidance";
@@ -584,7 +585,7 @@ export async function processOne() {
   const lease = randomUUID();
   await db`update tasks child set status='failed',error='Предыдущий этап не завершён' from tasks parent where child.depends_on=parent.id and child.status='queued' and parent.status in ('failed','cancelled')`;
   const [task] =
-    await db`with pick as(select c.id from tasks c where c.status='queued' and c.available_at<=now() and (c.depends_on is null or exists(select 1 from tasks p where p.id=c.depends_on and p.status='completed')) order by c.created_at,c.id for update skip locked limit 1) update tasks t set status='running',attempts=attempts+1,lease=${lease},lease_until=now()+case when t.kind='mockup' then interval '25 minutes' else interval '8 minutes' end from pick where t.id=pick.id returning t.*`;
+    await db`with pick as(select c.id from tasks c where c.status='queued' and c.available_at<=now() and (c.depends_on is null or exists(select 1 from tasks p where p.id=c.depends_on and p.status='completed')) order by c.created_at,c.id for update skip locked limit 1) update tasks t set status='running',error=null,finished_at=null,attempts=attempts+1,lease=${lease},lease_until=now()+case when t.kind='mockup' then interval '25 minutes' else interval '8 minutes' end from pick where t.id=pick.id returning t.*`;
   if (!task) return false;
   const start = Date.now();
   try {
@@ -942,19 +943,36 @@ export async function processOne() {
           : null;
       if (reservation && estimated !== null)
         await t`update billing_reservations set estimated=${estimated} where id=${reservation}`;
-      await t`update tasks set status='completed',result_id=${result},usage=${json({ raw: usage, estimatedUSD: estimated })},duration_ms=${Date.now() - start},finished_at=now(),lease=null where id=${task.id}`;
+      await t`update tasks set status='completed',error=null,result_id=${result},usage=${json({ raw: usage, estimatedUSD: estimated })},duration_ms=${Date.now() - start},finished_at=now(),lease=null where id=${task.id}`;
       await audit(t, a, "job.result", appLabel(task), { result });
     });
   } catch (e) {
-    const retry =
-      e instanceof VendorError && e.code === 429 && task.kind !== "mockup" && task.attempts < 3;
+    const issue = e instanceof VendorError ? e.issue : undefined;
+    const recovery = e instanceof VendorError && e.code === 400 && issue && task.attempts === 1
+      ? recoveryFor(issue, task.input, task.kind) : undefined;
+    const rateRetry = e instanceof VendorError && e.code === 429 &&
+      task.kind !== "mockup" && task.attempts < 3 &&
+      (!issue || issue.reason === "rate") && (issue?.retryAfter ?? 0) <= 3600;
+    const retry = !!recovery || rateRetry;
+    const delay = Math.max(recovery ? 10 : 30, issue?.retryAfter ?? 0);
+    const diagnostic = {
+      ...(issue && { lastImageIssue: issue }),
+      ...(recovery && { imageRecovery: recovery }),
+    };
     const msg =
       e instanceof VendorError
         ? e.message
         : e instanceof Error && e.name === "Problem"
           ? e.message
           : "Ошибка обработки. Проверьте настройки, формат ответа и доступность сервиса.";
-    await db`update tasks set status=${retry ? "queued" : "failed"},error=${msg},lease=null,available_at=now()+interval '30 seconds',finished_at=now() where id=${task.id} and lease=${lease} and status='running'`;
+    // Requeue only this lease. The next worker repeats scope and budget checks,
+    // restores pinned references and never regenerates completed siblings.
+    await db`update tasks set status=${retry ? "queued" : "failed"},
+      error=${retry ? null : msg}, lease=null, lease_until=null,
+      input=input || ${json(diagnostic)}::jsonb,
+      available_at=case when ${retry} then now()+${delay}::int * interval '1 second' else now() end,
+      finished_at=case when ${retry} then null else now() end
+      where id=${task.id} and lease=${lease} and status='running'`;
   }
   return true;
 }

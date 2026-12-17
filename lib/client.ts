@@ -64,6 +64,9 @@ export interface Entity {
   total: number;
   done: number;
   failed: number;
+  failed_app?: string;
+  failed_kind?: string;
+  retrying?: number;
   cancelled: number;
   running: number;
   attempts: number;

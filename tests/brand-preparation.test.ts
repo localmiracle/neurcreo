@@ -51,16 +51,16 @@ test("Публичное имя из карточки без темы и обя�
     "invalid",
   );
   const plan = brandPlan({ ...x, model: undefined });
-  const brief = direction(plan, "icon", 0, 100, {}, false);
+  const brief = direction(plan, "icon", 100, {}, false);
   assert.match(brief.mark, /75%/);
   assert.match(brief.concept!, /casino/i);
   assert.match(brief.concept!, /999/);
   assert.doesNotMatch(
-    direction(plan, "icon", 0, 100, { Фон: "excluded" }, false).concept!,
+    direction(plan, "icon", 100, { Фон: "excluded" }, false).concept!,
     /slot drum/,
   );
   assert.match(
-    direction(plan, "icon", 0, 100, { Логотип: "excluded" }, false).mark,
+    direction(plan, "icon", 100, { Логотип: "excluded" }, false).mark,
     /Omit/,
   );
 });

@@ -97,7 +97,7 @@ before(async () => {
           : { entities: [] },
       );
     if (mockupCalls && (target.endsWith("/chat/completions") || target.endsWith("/images/generations"))) {
-      mockupCalls.push(target);
+      mockupCalls.push(String(init?.body));
       if (mockupFailures > 0 && target.endsWith("/images/generations")) {
         mockupFailures--;
         return Response.json({ error: "TEST fixture" }, { status: 503 });
@@ -890,9 +890,14 @@ test("Бесшовная серия из исходников, изоляция,
   mockupCalls = [];
   try {
     const reversed = [...sources].reverse();
-    const j = await go("jobs", params(["mockup"], { count: 3, screens: reversed }));
+    const j = await go("jobs", params(["mockup"], { count: 3, screens: reversed, scene:{country:"MX",flag:true,motifs:["tiger"]} }));
     await runFixtureJob(j.id);
     assert.equal(mockupCalls.length, 2);
+    const prompts = mockupCalls.map(body=>JSON.parse(body));
+    const backdrop=prompts.find(r=>r.prompt).prompt;
+    assert.match(backdrop,/tiger/);
+    assert.match(backdrop,/Mexico.*single small accurate national flag/);
+    assert.doesNotMatch(JSON.stringify(prompts.find(r=>r.messages)),/Mexico|tiger|national flag/);
     const restore = await db.begin(t=>read(t,actor,"job-details",new URL("http://test?edit=1&job="+j.id))) as {settings:{screens:string[]}; originals:{id:string}[]};
     assert.deepEqual(restore.settings.screens,reversed);
     assert.deepEqual(new Set(restore.originals.map(i=>i.id)),new Set(reversed));
@@ -1211,6 +1216,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
     };
     const {job}=await go("import-apps",{input:JSON.stringify([request]),generation:{
       provider:"openai",requestKey:randomUUID(),types:["banner","icon"],
+      scene:{country:"MX",motifs:["gift","pilot"]},
     }}) as unknown as {job:{id:string}};
     await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${job.id}`;
     await Promise.all([processOne(),processOne()]);
@@ -1221,7 +1227,17 @@ test("KG999 · сначала поиск, затем иконка и банне�
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.mode,"web");
       assert.equal(row.payload.preparation.mode,"web");
-      assert.equal(row.input.promptVersion,3);
+      assert.equal(row.input.promptVersion,4);
+      const art=JSON.parse(row.input.prompt).artDirection;
+      assert.equal(art.finish,undefined);
+      assert.match(art.subject,/gift box/);
+      if(row.input.kind==="icon"){
+        assert.equal(art.accent,undefined);
+        assert.doesNotMatch(art.subject,/pilot/);
+      }else{
+        assert.match(art.accent,/Mexico/);
+        assert.match(art.subject,/pilot/);
+      }
       assert.equal(JSON.parse(row.input.prompt).brandMasking.enabled,false);
     }
     for(const p of imagePrompts){
@@ -1243,6 +1259,46 @@ test("KG999 · сначала поиск, затем иконка и банне�
     assert.doesNotMatch(fallback,/авиабилеты|рыбалка|smoke|plasma|Splash Tackle/i);
     const [app]=await db`select facts from applications where id=${rows[0].app_id}`;
     assert.equal(app.facts,request.facts);
+  } finally {globalThis.fetch=savedFetch;}
+});
+
+test("Неподтверждённый поиск включает общий стиль и разные сюжеты в worker", async () => {
+  const savedFetch = globalThis.fetch;
+  const calls:string[] = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/responses")) {
+        calls.push(JSON.parse(String(init?.body)).input);
+        return Response.json({status:"completed",output:[]});
+      }
+      return savedFetch(url,init);
+    };
+    const input=["XQ999","YR999"].map((brand,i)=>({
+      name:brand+" TEST рейсы", brand, package:"test.rare.brand"+i, facts:"TEST билеты",
+    }));
+    const {job} = await go("import-apps",{input:JSON.stringify(input),generation:{
+      provider:"openai",requestKey:randomUUID(),types:["banner","icon"],scene:{country:"BR"},
+    }}) as unknown as {job:{id:string}};
+    await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${job.id}`;
+    for(let i=0;i<4;i++) await processOne();
+    const rows = await db`select status,input,kind from tasks where job_id=${job.id}`;
+    assert.equal(rows.length,4);
+    assert.deepEqual(calls.map(c=>JSON.parse(c).brand).sort(),["XQ999","YR999"]);
+    const finishes=new Set(), banners=new Set();
+    for(const row of rows){
+      assert.equal(row.status,"completed");
+      assert.equal(row.input.preparation.reason,"unverified");
+      assert.doesNotMatch(row.input.prompt,/билеты|рейсы|test.rare/);
+      const art=JSON.parse(row.input.prompt).artDirection;
+      assert.ok(art.finish);
+      finishes.add(art.finish);
+      if(row.kind==="banner"){
+        assert.match(art.accent,/Brazil/);
+        banners.add(art.composition);
+      }else assert.equal(art.accent,undefined);
+    }
+    assert.equal(finishes.size,1);
+    assert.equal(banners.size,2);
   } finally {globalThis.fetch=savedFetch;}
 });
 

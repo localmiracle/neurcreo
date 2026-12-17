@@ -11,6 +11,7 @@ export const batchImportInput = z.object({
   generation: z.object({
     provider: taskInput.shape.provider,
     searchBrand: taskInput.shape.searchBrand,
+    scene: taskInput.shape.scene,
     userIntents: taskInput.shape.userIntents,
     addDisclaimer: taskInput.shape.addDisclaimer,
     disclaimerText: taskInput.shape.disclaimerText,

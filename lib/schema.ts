@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sceneSchema } from "./creative-scene";
 export const id = z.string().uuid();
 export const name = z.string().trim().min(1).max(180);
 const text = z.string().trim().max(16000).default("");
@@ -127,6 +128,7 @@ export const taskInput = z.object({
   refs: z.array(id).max(8).default([]),
   useBrandRefs: z.boolean().default(true),
   searchBrand: z.boolean().default(true),
+  scene: sceneSchema.optional(),
   expectedWebLogoHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   obscureBrandMark: z.boolean().default(false),
   brandMaskPercent: z.number().int().min(20).max(90).default(55),

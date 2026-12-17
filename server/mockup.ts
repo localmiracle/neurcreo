@@ -14,6 +14,7 @@ export function frameInstruction(kind: string, width: number, height: number) {
 }
 
 export function backdropPrompt(input: {
+  artDirection?: ReturnType<typeof import("./creative-scene").sceneBrief>;
   app: string;
   brand: string;
   profile?: { style?: string; colors?: string };

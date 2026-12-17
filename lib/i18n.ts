@@ -5,11 +5,12 @@ export const uiLocale = (): UiLocale =>
     ? "en"
     : "ru";
 const en: Record<string, string> = {
+  "Иконка и баннер": "Icon and banner",
   "Источник": "Source",
   "Искать бренд в интернете": "Look up the brand online",
   "Для поиска подключите текстовую модель OpenAI.": "Connect an OpenAI text model to enable search.",
   "Без образцов и стиля ищем по названию через OpenAI. Поиск платный.": "If references and style are missing, OpenAI receives the brand name. Search costs extra.",
-  "Запасной вариант — стиль казино.": "If no style or references are available, use a casino theme.",
+  "Если стиль не найден, используем настройки сюжета.": "If the brand style is unavailable, use scene settings.",
   "Поиск выключен": "Search off",
   "Поиск недоступен": "Search unavailable",
   "Истекло время поиска": "Search timed out",
@@ -22,7 +23,7 @@ const en: Record<string, string> = {
   "Сохранённый логотип из поиска": "Saved logo from search",
   "Логотип из поиска": "Logo from search",
   "Стиль из поиска": "Style from search",
-  "Дизайн казино по названию": "Casino design based on the name",
+  "Дизайн по названию и сюжету": "Design based on the name and scene",
   "Выберите приложение": "Choose an app",
   "Временные ID": "Temporary IDs",
   "Указать для ZIP": "Set for this ZIP",

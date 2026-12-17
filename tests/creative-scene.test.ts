@@ -1,0 +1,181 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  countries,
+  effectiveScene,
+  sceneForApp,
+  sceneSchema,
+  sceneSettings,
+} from "../lib/creative-scene";
+import { sceneBrief, type SceneContext } from "../server/creative-scene";
+
+const base: SceneContext = {
+  seed: 0,
+  types: ["icon", "banner"],
+  controls: {},
+  appIndex: 0,
+  customObjects: false,
+};
+
+test("Автоподбор для 40 приложений держит палитру и чередует сцены, включая типографику", () => {
+  const banners = Array.from({ length: 40 }, (_, appIndex) =>
+    sceneBrief({ ...base, appIndex }, "banner", 0, true)!,
+  );
+  assert.equal(new Set(banners.map((b) => b.finish)).size, 1);
+  assert.equal(new Set(banners.map((b) => b.subject)).size, 13);
+  for (let i = 1; i < banners.length; i++)
+    assert.notEqual(banners[i].subject, banners[i - 1].subject);
+  assert.ok(banners.every((b) => !b.accent));
+  assert.equal(
+    new Set(
+      Array.from(
+        { length: 8 },
+        (_, i) => sceneBrief(base, "icon", i, true)?.subject,
+      ),
+    ).size,
+    8,
+  );
+  assert.deepEqual(sceneBrief(base, "banner", 0, true), banners[0]);
+  assert.notEqual(
+    sceneBrief({ ...base, seed: 1 }, "banner", 0, true)?.subject,
+    banners[0].subject,
+  );
+  const settings = sceneSettings({ shared: false });
+  assert.notEqual(
+    sceneBrief({ ...base, settings, appIndex: 1 }, "icon", 0, true)?.finish,
+    banners[0].finish,
+  );
+  assert.equal(
+    sceneBrief({ ...base, appIndex: 1 }, "icon", 0, true)?.finish,
+    banners[1].finish,
+  );
+  assert.notEqual(
+    sceneBrief(base, "icon", 0, true)?.composition,
+    banners[0].composition,
+  );
+});
+
+test("Профиль, библиотека и найденный стиль сохраняют приоритет. Запреты действуют на постановку сцены", () => {
+  const known = sceneBrief(base, "banner", 0, false);
+  assert.equal(known?.subject, undefined);
+  assert.equal(known?.finish, undefined);
+  assert.equal(
+    sceneBrief({ ...base, customObjects: true }, "banner", 0, true)?.subject,
+    undefined,
+  );
+  const hidden = sceneBrief(
+    { ...base, controls: { Персонаж: "excluded" }, seed: 9 },
+    "banner",
+    0,
+    true,
+  );
+  assert.match(hidden!.subject!, /777/);
+  assert.doesNotMatch(JSON.stringify(hidden), /tiger|woman|host/);
+  assert.doesNotMatch(hidden!.composition, /premiere-night/);
+  const only = sceneBrief(
+    { ...base, settings: sceneSettings({ minimal: true }) },
+    "icon",
+    0,
+    true,
+  );
+  assert.match(only!.subject!, /wordmark alone/);
+  assert.doesNotMatch(JSON.stringify(only), /777|cards|coins|tiger/);
+  const coins = sceneBrief(
+    { ...base, settings: sceneSettings({ motifs: ["coins"] }) },
+    "banner",
+    0,
+    true,
+  );
+  assert.match(coins!.subject!, /coins/);
+  assert.doesNotMatch(JSON.stringify(coins), /tiger|slot|roulette|777/);
+});
+
+test("Явный выбор сохраняется при нахождении бренда. Регион появляется один раз, флаг по отдельному выбору", () => {
+  for (const fallback of [true, false]) {
+    const context = {
+      ...base,
+      types: ["icon", "banner", "screenshot"],
+      settings: sceneSettings({
+        country: "BR",
+        motifs: ["gift", "pilot", "plane"],
+        style: "ruby",
+      }),
+    };
+    const shots = context.types.flatMap((k) =>
+      [0, 1, 2].map((v) => sceneBrief(context, k, v, fallback)!),
+    );
+    assert.equal(shots.filter((s) => s.accent).length, 1);
+    assert.match(shots[6].accent!, /Brazil.*No flags/);
+    assert.match(shots[0].subject!, /gift/);
+    assert.doesNotMatch(shots[0].subject!, /pilot/);
+    assert.match(shots[3].subject!, /gift.*pilot/);
+    assert.ok(shots.every((s) => s.finish === shots[0].finish));
+    const pano = sceneBrief(
+      {
+        ...context,
+        settings: { ...context.settings, flag: true },
+        types: ["mockup"],
+      },
+      "mockup",
+      0,
+      false,
+    );
+    assert.match(pano!.accent!, /single small accurate national flag/);
+  }
+  assert.equal(sceneBrief(base, "mockup", 0, false), undefined);
+});
+
+test("Область применения, совместимость и проверка входных данных сюжета", () => {
+  assert.equal(new Set(countries).size, 249);
+  for (const invalid of [
+    { flag: true },
+    { country: "ZZ" },
+    { country: "ru-RU" },
+    { style: "custom" },
+    { motifs: ["other"] },
+    { motifs: ["man", "man"] },
+    { motifs: ["man", "cards", "woman", "plane", "gift"] },
+    { minimal: true, motifs: ["cards"] },
+    { byApp: { bad: {} } },
+  ]) {
+    assert.equal(sceneSchema.safeParse(invalid).success, false);
+  }
+  const first = "04cc0e3c-dbd8-482f-b20a-1e4685b58701",
+    second = "2777be3a-8b78-40f4-909a-03202ec9ddf1";
+  const config = sceneSchema.parse({
+    style: "frost",
+    motifs: ["coins"],
+    byApp: {
+      [first]: { country: "BR", flag: true, motifs: ["tiger", "chips"] },
+      [second]: { motifs: ["gift"] },
+    },
+  });
+  const valid = effectiveScene(
+    config,
+    { Персонаж: "excluded", Фон: "excluded" },
+    false,
+    [first],
+  );
+  assert.deepEqual(Object.keys(valid.byApp!), [first]);
+  assert.deepEqual(sceneForApp(valid, first), {
+    style: "frost",
+    shared: true,
+    flag: false,
+    country: "",
+    motifs: ["chips"],
+    minimal: false,
+  });
+  assert.deepEqual(sceneForApp(valid, second).motifs, ["coins"]);
+  assert.deepEqual(
+    effectiveScene(config, { Объекты: "excluded" }, false).motifs,
+    [],
+  );
+  assert.equal(
+    effectiveScene(
+      sceneSettings({ minimal: true }),
+      { Логотип: "excluded" },
+      false,
+    ).minimal,
+    false,
+  );
+});

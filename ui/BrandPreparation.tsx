@@ -36,7 +36,7 @@ export function BrandSearch({
                 "Без образцов и стиля ищем по названию через OpenAI. Поиск платный.",
               )
             : null}{" "}
-        {tr("Запасной вариант — стиль казино.")}
+        {tr("Если стиль не найден, используем настройки сюжета.")}
       </span>
     </div>
   );
@@ -63,7 +63,7 @@ export function BrandOrigin({ value }: { value: unknown }) {
       : logo
         ? "Логотип из поиска"
         : "Стиль из поиска",
-    fallback: "Дизайн казино по названию",
+    fallback: "Дизайн по названию и сюжету",
   }[mode];
   if (!label) return null;
   return (

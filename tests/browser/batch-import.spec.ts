@@ -56,6 +56,10 @@ test("Описания и баннеры для всей партии запус
   const search=dialog.getByRole("checkbox",{name:"Искать бренд в интернете"});
   await expect(search).toBeChecked();
   await search.uncheck();
+  await dialog.locator(".scene-options summary").click();
+  await dialog.getByLabel("Палитра и свет").selectOption("frost");
+  await dialog.getByRole("checkbox",{name:"Колпак шута"}).check();
+  await dialog.locator(".scene-options summary").click();
   const icons = dialog.getByRole("checkbox", { name: "Иконки" });
   await icons.focus();
   await icons.press("Space");
@@ -80,6 +84,8 @@ test("Описания и баннеры для всей партии запус
       expect(task.input.description.minOccurrences).toBe(2);
     } else {
       expect(task.input.disclaimer).toBeUndefined();
+      expect(JSON.parse(task.input.prompt).artDirection.finish).toContain("Glacial");
+      expect(JSON.parse(task.input.prompt).artDirection.subject).toContain("jester cap");
       expect(task.input.preparation.reason).toBe("disabled");
       expect(task.input.prompt).not.toContain("Отображение маршрутов");
       expect(task.input.prompt).not.toContain("Поиск книг");

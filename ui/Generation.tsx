@@ -1,4 +1,6 @@
 "use client";
+import { SceneFields } from "./SceneFields";
+import { sceneSettings, effectiveScene } from "@/lib/creative-scene";
 import { BrandSearch } from "./BrandPreparation";
 import { useRef, useState, type FormEvent } from "react";
 import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
@@ -75,7 +77,9 @@ export default function Generation({
   const [field, setField] = useState(String(initial?.field || "all"));
   const writesFull = field === "all" || field === "full";
   const initialElements = initial?.elements as Record<string, string> | undefined;
-  const [objectMode, setObjectMode] = useState(initialElements?.["Объекты"] || "auto");
+  const [controls,setControls] = useState<Record<string,string>>(initialElements || {});
+  const objectMode = controls["Объекты"] || "auto";
+  const [scene,setScene] = useState(() => sceneSettings(initial?.scene));
   const [objectDetails, setObjectDetails] = useState(String(initial?.objectDetails || ""));
   const screenUpload = useRef(false);
   const attempt = useRef<{ fingerprint: string; requestKey: string } | null>(null);
@@ -192,6 +196,10 @@ export default function Generation({
       types.includes("intent-analysis") ||
       types.includes("visual-check") ||
       types.includes("reference-analysis");
+  const paired = types.includes("icon") && types.includes("banner");
+  const sceneOptions = visual && (!aiVisual || !stubEnabled)
+    ? effectiveScene(scene, aiVisual ? controls : {}, mockup, ids)
+    : undefined;
   const listedScreens = shots.data?.items || [];
   const portraitShots = [
     ...uploadedScreens.filter((r) => r.app_id === ids[0] && !listedScreens.some((item) => item.id === r.id)),
@@ -339,6 +347,7 @@ export default function Generation({
         refs: aiVisual || types.includes("reference-analysis") ? refids : [],
         screens: mockup ? orderedScreens : [],
         searchBrand,
+        scene: sceneOptions,
         useBrandRefs: mockup && !aiVisual ? false : auto,
         obscureBrandMark: aiVisual ? obscureBrand : false,
         brandMaskPercent: aiVisual && obscureBrand ? brandMaskPercent : 55,
@@ -526,12 +535,13 @@ export default function Generation({
           visual && (
             <Field title="Материал">
               <select
-                value={types[0]}
+                value={paired ? "pair" : types[0]}
                 onChange={(e) => {
-                  setTypes([e.target.value]);
+                  setTypes(e.target.value === "pair" ? ["icon", "banner"] : [e.target.value]);
                   if (e.target.value === "mockup") setCount(4);
                 }}
               >
+                {!source && <option value="pair">{tr("Иконка и баннер")}</option>}
                 {[
                   "icon",
                   "banner",
@@ -860,9 +870,8 @@ export default function Generation({
                       <Field title={control}>
                         <select
                           name={control}
-                          value={isObjects ? objectMode : undefined}
-                          defaultValue={isObjects ? undefined : initialElements?.[control] || "auto"}
-                          onChange={isObjects ? (event) => setObjectMode(event.target.value) : undefined}
+                          value={controls[control] || "auto"}
+                          onChange={event => setControls({...controls, [control]:event.target.value})}
                         >
                           {elementModes.map(([value, name]) => (
                             <option key={value} value={value}>{name}</option>
@@ -888,6 +897,8 @@ export default function Generation({
             </details>
           </>
         )}
+        {sceneOptions && <SceneFields value={sceneOptions} change={setScene}
+          batch={batch} apps={batch ? selectedApps : []} busy={busy} paired={paired} mockup={mockup} controls={aiVisual ? controls : {}} />}
         {source && aiVisual && provider === "openai" && cap?.masks && (
           <MaskCanvas source={source} select={setMask} />
         )}

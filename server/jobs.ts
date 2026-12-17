@@ -1,4 +1,6 @@
 import { brandPlan, direction, displayBrand, type Preparation } from "./brand-direction";
+import { sceneBrief, type SceneContext } from "./creative-scene";
+import { effectiveScene, sceneForApp } from "../lib/creative-scene";
 import { researchBrand } from "./brand-search";
 import { ageNote, isTemporaryPackage, packageCount, withoutNotice, withNotice } from "../lib/listing-options";
 import { listingGuidance } from "../lib/aso-guidance";
@@ -79,6 +81,8 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   permit(a, roles.operate);
   const x = taskInput.parse(raw);
   const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
+  if (x.scene) x.scene = stubEnabled ? undefined :
+    effectiveScene(x.scene, x.elements, x.types.includes("mockup"), x.apps);
   if (x.expectedWebLogoHash) check(
     x.searchBrand && !stubEnabled && !x.source && x.elements["Логотип"] !== "excluded" &&
     x.apps.length===1 && x.types.every(kind=>kind==="icon" || kind==="banner"),
@@ -108,7 +112,14 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
     !["metadata","quality","nlp","embedding","intent-analysis","visual-check","mockup"].includes(kind));
   const useAuto = needsImages && x.useBrandRefs && !x.refs.length;
   let n = 0;
-  for (const appId of new Set(x.apps)) {
+  for (const [appIndex,appId] of [...new Set(x.apps)].entries()) {
+    const sceneContext: SceneContext = {
+      settings: x.scene ? sceneForApp(x.scene, appId) : undefined,
+      seed: parseInt(x.requestKey.slice(0, 8), 16), appIndex,
+      types: x.types, controls: x.elements,
+      customObjects: !!x.objectDetails && !!x.elements["Объекты"] && x.elements["Объекты"] !== "auto",
+    };
+    const customSubject = !!(sceneContext.settings?.minimal || sceneContext.settings?.motifs.length || sceneContext.customObjects);
     const app = await application(t, a, appId, true),
       b = await brand(t, a, app.brand_id);
     const addedLocales = requestedLocales.filter((code) => !app.locales.includes(code));
@@ -248,6 +259,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           textModel: cap.textModel,
           panels,
           note: x.prompt,
+          artDirection: sceneBrief(sceneContext,"mockup",0,false),
           facts: app.facts,
           app: app.name,
           brand: b.name,
@@ -512,14 +524,16 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           );
           const taskPrompt = JSON.stringify({
             ...prompt,
-            brandDirection: plan ? direction(plan,kind,i,x.strength,x.elements,x.obscureBrandMark) : undefined,
+            brandDirection: plan ? direction(plan,kind,x.strength,x.elements,x.obscureBrandMark,undefined,customSubject) : undefined,
+            artDirection: plan ? sceneBrief(sceneContext,kind,i,plan.mode === "fallback") : undefined,
           });
           const [created] =
             await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt:taskPrompt, refs, preparation:plan,
+            sceneContext:plan && (plan.mode === "search" || addIndexedLogo) ? sceneContext : undefined,
             imageQuality:visual ? imageQuality(x.provider,model) : undefined,
             expectedWebLogoHash:x.expectedWebLogoHash,
             addIndexedLogo:addIndexedLogo ? true : undefined,
-            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text || visual ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: visual ? 4 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -660,7 +674,7 @@ export async function processOne() {
           ...request,
           kind: "mockup-background",
           model: input.model,
-          prompt: backdropPrompt(direction),
+          prompt: backdropPrompt({ ...direction, artDirection: input.artDirection }),
           width: 576 * count,
           height: 1024,
         }, key, "фон"),
@@ -745,8 +759,11 @@ export async function processOne() {
           input.preparation = found.plan;
           if (webLogo) input.webLogoHash = hash(webLogo);
           if (found.usage) input.searchUsage = found.usage;
-          brief.brandDirection = direction(found.plan,kind,input.variant,brief.brandStrength,
-            brief.elements,brief.brandMasking?.enabled === true,found.identity);
+          const scene = input.sceneContext as SceneContext | undefined;
+          if (scene) brief.artDirection = sceneBrief(scene,kind,input.variant,found.plan.mode === "fallback");
+          brief.brandDirection = direction(found.plan,kind,brief.brandStrength,
+            brief.elements,brief.brandMasking?.enabled === true,found.identity,
+            !!(scene?.settings?.minimal || scene?.settings?.motifs.length || scene?.customObjects));
           brief.referenceRoles = referenceGuide(input.refs, input.source, !!webLogo);
           input.prompt = JSON.stringify(brief);
         }

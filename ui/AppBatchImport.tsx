@@ -1,4 +1,6 @@
 "use client";
+import { SceneFields } from "./SceneFields";
+import { sceneSettings } from "@/lib/creative-scene";
 import { BrandSearch } from "./BrandPreparation";
 
 import { useRef, useState, type FormEvent } from "react";
@@ -30,6 +32,7 @@ const examplePlaceholder = `[
 
 export default function AppBatchImport({ ctx, close }: { ctx: Context; close: () => void }) {
   const [description,setDescription] = useState(() => descriptionOptions());
+  const [scene,setScene] = useState(() => sceneSettings());
   const [searchBrand, setSearchBrand] = useState(true);
   const [input, setInput] = useState("");
   const [fileName, setFileName] = useState("");
@@ -57,7 +60,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     try {
       if (mode === "generate") {
         if (!provider || !types.length) return;
-        const generation = { types, searchBrand, provider: provider.provider, ...(hasText && description) };
+        const generation = { types, searchBrand, scene: hasImages ? scene : undefined, provider: provider.provider, ...(hasText && description) };
         const fingerprint = JSON.stringify({ ...data, generation });
         if (attempt.current?.fingerprint !== fingerprint)
           attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
@@ -91,7 +94,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         ctx={ctx}
         close={close}
         selectedRows={result.apps}
-        initialSelection={{ ...description, searchBrand, apps: result.apps.map((app) => app.id), types, locales }}
+        initialSelection={{ ...description, searchBrand, scene, apps: result.apps.map((app) => app.id), types, locales }}
         batchNotice={result.missingFacts > 0
           ? "В " + result.missingFacts + " карточках пока нет фактов о функциях. Добавьте их для предметного описания."
           : undefined}
@@ -182,6 +185,8 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
           <BrandSearch enabled={searchBrand} change={setSearchBrand}
             available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={!!pending} />
         )}
+        {hasImages && <SceneFields value={scene} change={setScene} batch busy={!!pending}
+          paired={types.includes("icon") && types.includes("banner")} />}
         {hasText && <DescriptionFields value={description} change={setDescription}/>}
         <LocalePicker
           title="Языки карточек и описаний"

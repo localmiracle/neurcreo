@@ -24,6 +24,7 @@ test("Результаты пакета, выбор приложения, ZIP и
     apps.push(await post("applications",{name,package:pkg,brand_id:brand.id,facts:"Карта прогулок",locales:["ru-RU"]}));
   }
   const job=await post("jobs",{apps:apps.map(a=>a.id),provider:"openai",types:["icon","banner"],
+    scene:{motifs:["gift"],byApp:{[apps[0].id]:{motifs:["tiger"],country:"MX"}}},
     count:3,prompt:"TEST светлая карта",strength:57,useBrandRefs:false,review:true,
     creativeTextLocale:"ru-RU",requestKey:randomUUID()});
   const fixture=`
@@ -194,6 +195,20 @@ test("Результаты пакета, выбор приложения, ZIP и
   await expect(dialog.getByRole("combobox",{name:"Язык текста на креативе"})).toHaveValue("ru-RU");
   expect((await (await page.request.get("/api/jobs")).json()).items).toHaveLength(1);
   await capture("repeat",dialog);
+  const scene=dialog.locator(".scene-options");
+  await scene.locator("summary").click();
+  await expect(scene.getByLabel("Подарок")).toBeChecked();
+  const target=scene.getByLabel("Для кого настроить сюжет");
+  await target.selectOption(apps[0].id);
+  await expect(scene.getByLabel("Тигр")).toBeChecked();
+  await expect(scene.getByLabel("Страна для оформления")).toHaveValue("MX");
+  await scene.getByLabel("Кости").check();
+  await capture("repeat-scene",dialog);
+  await target.selectOption(apps[1].id);
+  await expect(scene.getByLabel("Подарок")).toBeChecked();
+  await scene.getByLabel("Лётчица").check();
+  await scene.getByRole("button",{name:"Вернуть сюжет партии"}).click();
+  await expect(scene.getByLabel("Лётчица")).not.toBeChecked();
   await prompt.fill("TEST повтор");
   const queued=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/jobs"));
   await dialog.getByRole("button",{name:"Запустить",exact:true}).click();
@@ -202,6 +217,14 @@ test("Результаты пакета, выбор приложения, ZIP и
   const newJob=await response.json();
   expect(newJob.id).not.toEqual(job.id);
   expect(newJob.tasks).toBe(12);
+  const items=(await (await page.request.get("/api/tasks?job="+newJob.id)).json()).items;
+  for(const item of items){
+    const art=JSON.parse(item.input.prompt).artDirection;
+    if(item.app_id===apps[0].id){
+      expect(art.subject).toMatch(/tiger/);
+      if(item.kind==="banner") expect(art.subject).toMatch(/dice/);
+    }else expect(art.subject).toMatch(/gift box/);
+  }
   expect(response.request().postDataJSON().prompt).toBe("TEST повтор");
   const settings=await (await page.request.get("/api/job-details?edit=1&job="+job.id)).json();
   expect(settings.settings.prompt).toBe("TEST светлая карта");

@@ -104,36 +104,19 @@ export function brandPlan(input: {
   return { mode: "search", name, model };
 }
 
-const accent = [
-  "a polished roulette rotor, enamel casino chips and a controlled arc of specular highlights",
-  "a close-up of tactile lacquered poker chips with metallic edges, two aces and a few bright gold coins",
-  "a jewel-cut slot reel in brushed metal with matching symbols, dimensional casino tokens and crisp rim lighting",
-  "a sculptural royal flush fan with foil details, deep felt and a stack of engraved gold chips",
-];
 export function direction(
   plan: Preparation,
   kind: string,
-  variant: number,
   strength: number,
   elements: Record<string, string>,
   masked: boolean,
   identity?: Identity,
+  customSubject = false,
 ) {
   const logo = elements["Логотип"] !== "excluded";
   const clean = elements["Фон"] === "excluded";
-  const noProps = clean || elements["Объекты"] === "excluded";
+  const noProps = elements["Объекты"] === "excluded";
   const strict = strength === 100 || elements["Логотип"] === "required";
-  const digits = plan.name.match(/(\d{3})$/)?.[1];
-  const seed = Array.from(plan.name).reduce(
-    (n, c) => (n * 31 + c.charCodeAt(0)) >>> 0,
-    0,
-  );
-  const motif =
-    digits && variant % 2 === 0
-      ? "one precision slot drum displaying " +
-        digits +
-        " on three reels with gold-rimmed chips"
-      : accent[(variant + seed) % accent.length];
   const fallback = plan.mode === "fallback";
   return {
     priority:
@@ -168,18 +151,19 @@ export function direction(
     identity,
     concept: fallback
       ? [
-          "Original premium casino brand design. Never claim an official logo. No unrelated lifestyle scenes, extra titles, bonus promises or tiny labels.",
+          customSubject
+            ? "Original premium brand design. Use only the requested subjects."
+            : "Original premium casino brand design.",
+          "Never claim an official logo. No unrelated lifestyle scenes, extra titles, bonus promises or tiny labels.",
           logo
-            ? "Create a distinctive custom typographic treatment of the complete brand name."
-            : "Use a purely visual casino motif.",
-          noProps
-            ? "Convey casino style through rich enamel, fine metallic bevels and precise studio light. No extra props."
-            : "Integrate " +
-              motif +
-              " into one cohesive, detailed composition. Keep secondary objects behind the focal point.",
+            ? "Create a distinctive custom typographic treatment of the complete brand name " +
+              plan.name +
+              "."
+            : "Use a purely visual motif.",
+          noProps ? "No extra props." : "",
           kind === "icon"
             ? "One bold silhouette with minimal detail at small size."
-            : "Use cinematic depth and asymmetry with a deliberate foreground, middle layer and atmospheric light.",
+            : "",
         ].join(" ")
       : undefined,
   };

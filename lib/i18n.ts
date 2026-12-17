@@ -6,6 +6,12 @@ export const uiLocale = (): UiLocale =>
     : "ru";
 const en: Record<string, string> = {
   "Иконка и баннер": "Icon and banner",
+  "Полностью белая заглушка": "Theme only · no branding",
+  "Только тема приложения, без бренда, надписей и азартной символики.": "Use the app theme only. No branding, text or gambling imagery.",
+  "Для каждой картинки берём только тему из карточки. Укажите theme или facts для новых приложений.": "Only the app’s verified theme informs the artwork. Include theme or facts for new apps.",
+  "Для картинки берём только «Подтверждённые функции» из карточки. Поиск и референсы отключены.": "Only verified app features inform the artwork. Search and references are off.",
+  "Настройки описаний не меняются.": "Description settings stay unchanged.",
+  "Задание только для описаний": "Instructions for descriptions only",
   "Источник": "Source",
   "Искать бренд в интернете": "Look up the brand online",
   "Для поиска подключите текстовую модель OpenAI.": "Connect an OpenAI text model to enable search.",

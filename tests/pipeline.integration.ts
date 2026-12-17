@@ -1302,6 +1302,89 @@ test("Неподтверждённый поиск включает общий с
   } finally {globalThis.fetch=savedFetch;}
 });
 
+test("Белая заглушка · изоляция темы, версия, ошибка и повтор без поиска и логотипов", async () => {
+  const savedFetch = globalThis.fetch;
+  const brand = await go("brands",{name:"VX866",profile:{style:"TEST ForbiddenArt",colors:"#BEA500"}});
+  const app = await go("applications",{
+    name:"VX866 Mountain Trip", package:"test.theme.only", brand_id:brand.id, locales:["ru-RU"],
+    creative_notes:"TEST ForbiddenArt", facts:"VX-866 · Горная тропа над рекой. test.theme.only",
+  });
+  const form=new FormData();
+  form.set("brand_id",brand.id);
+  form.set("kind","logo");
+  form.set("name","TEST ForbiddenArt");
+  form.set("file",new Blob([new Uint8Array(png)],{type:"image/png"}),"TEST.png");
+  const logo = await db.begin(t=>upload(t,actor,form));
+  const options = {apps:[app.id], themeOnly:true, appStubStyle:true, appStubPercent:100,
+    strength:100, prompt:"TEST ForbiddenArt", refs:[logo.id], searchBrand:true, useBrandRefs:true,
+    obscureBrandMark:true, elements:{"Логотип":"required","Объекты":"required"},
+    objectDetails:"TEST ForbiddenArt", scene:{motifs:["sevens"],country:"BR",flag:true}};
+  const input=params(["icon","banner"],options);
+  const preset=await go("presets",{name:"TEST тема",settings:input}) as unknown as {settings:Record<string,unknown>};
+  assert.equal(preset.settings.themeOnly,true);
+  assert.deepEqual(preset.settings.refs,[]);
+  assert.equal(preset.settings.searchBrand,false);
+  await assert.rejects(go("jobs",params(["mockup"],options)),/новых иконок/);
+  await assert.rejects(go("jobs",{...input,source:logo.id}),/исходника/);
+  await assert.rejects(go("jobs",{...input,expectedWebLogoHash:"1".repeat(64)}),/логотипа/);
+  const observed:string[]=[];
+  let error=0;
+  try {
+    globalThis.fetch=async (url,init)=>{
+      assert.ok(String(url).endsWith("/images/generations"));
+      const body=JSON.parse(String(init?.body));
+      observed.push(body.prompt);
+      if(error) return Response.json({error:"TEST error"},{status:error});
+      return savedFetch(url,init);
+    };
+    const job=await go("jobs",input);
+    assert.equal((await go("jobs",input)).id,job.id);
+    await db`update tasks set created_at='1970-01-01'::timestamptz where job_id=${job.id}`;
+    await processOne();
+    await processOne();
+    const rows=await db`select k.kind,k.input,k.status,m.payload from tasks k left join materials m on k.result_id=m.id where k.job_id=${job.id}`;
+    assert.equal(rows.length,2);
+    assert.equal(observed.length,2);
+    const treatments=new Set();
+    for(const row of rows){
+      assert.equal(row.status,"completed");
+      assert.equal(row.input.themeOnly,true);
+      assert.equal(row.input.promptVersion,5);
+      assert.equal(row.input.preparation,undefined);
+      assert.equal(row.input.sceneContext,undefined);
+      assert.deepEqual(row.input.documents,[]);
+      assert.deepEqual(row.input.refs,[]);
+      assert.deepEqual(row.payload.refs,[]);
+      assert.equal(row.payload.themeOnly,true);
+      const brief=JSON.parse(row.input.prompt);
+      assert.equal(brief.task,row.kind);
+      assert.match(brief.appTheme,/Горная тропа/);
+      assert.deepEqual(Object.keys(brief).sort(),["appTheme","composition","frame","task","treatment"]);
+      treatments.add(brief.treatment);
+    }
+    assert.equal(treatments.size,1);
+    for(const sent of observed){
+      assert.doesNotMatch(sent,/VX.?866|Mountain Trip|test\.theme\.only|ForbiddenArt|#BEA500|brandDirection|referenceRoles|Brazil|777|fictional game|HUD/i);
+      assert.match(sent,/No branding/);
+      assert.match(sent,/Exclude all gambling/);
+    }
+    const fail=await go("jobs",params(["icon"],options));
+    await db`update tasks set created_at='1970-01-01'::timestamptz where job_id=${fail.id}`;
+    error=429;
+    await processOne();
+    const [queued]=await db`select status from tasks where job_id=${fail.id}`;
+    assert.equal(queued.status,"queued");
+    await db`update tasks set available_at=now() where job_id=${fail.id}`;
+    error=400;
+    await processOne();
+    const [failed]=await db`select status,result_id from tasks where job_id=${fail.id}`;
+    assert.equal(failed.status,"failed");
+    assert.equal(failed.result_id,null);
+    assert.equal(observed.length,4);
+    assert.equal(observed[2],observed[3]);
+  } finally { globalThis.fetch=savedFetch; }
+});
+
 test("Пакет из 40 приложений и 200 задач не смешивает локали при восстановлении", async () => {
   const { scoped } = await import("../server/db");
   await db`update organizations set daily_tasks=1000 where id=${actor.org_id}`;

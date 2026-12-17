@@ -286,7 +286,7 @@ export function Automation({ ctx }: { ctx: Context }) {
                   <small>
                     Попыток {t.attempts} · {date(t.created_at)}
                   </small>
-                  <BrandOrigin value={t.input.preparation} />
+                  <BrandOrigin value={t.input.preparation} themeOnly={t.input.themeOnly} />
                   {t.has_preview && t.result_id && (
                     <button
                       type="button"

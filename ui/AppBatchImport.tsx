@@ -1,7 +1,7 @@
 "use client";
 import { SceneFields } from "./SceneFields";
 import { sceneSettings } from "@/lib/creative-scene";
-import { BrandSearch } from "./BrandPreparation";
+import { BrandSearch, ThemeOnlyToggle } from "./BrandPreparation";
 
 import { useRef, useState, type FormEvent } from "react";
 import { Upload } from "lucide-react";
@@ -33,6 +33,7 @@ const examplePlaceholder = `[
 export default function AppBatchImport({ ctx, close }: { ctx: Context; close: () => void }) {
   const [description,setDescription] = useState(() => descriptionOptions());
   const [scene,setScene] = useState(() => sceneSettings());
+  const [themeOnly, setThemeOnly] = useState(false);
   const [searchBrand, setSearchBrand] = useState(true);
   const [input, setInput] = useState("");
   const [fileName, setFileName] = useState("");
@@ -60,7 +61,8 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     try {
       if (mode === "generate") {
         if (!provider || !types.length) return;
-        const generation = { types, searchBrand, scene: hasImages ? scene : undefined, provider: provider.provider, ...(hasText && description) };
+        const generation = { types, themeOnly: hasImages && themeOnly, searchBrand: !themeOnly && searchBrand,
+          scene: hasImages && !themeOnly ? scene : undefined, provider: provider.provider, ...(hasText && description) };
         const fingerprint = JSON.stringify({ ...data, generation });
         if (attempt.current?.fingerprint !== fingerprint)
           attempt.current = { fingerprint, requestKey: crypto.randomUUID() };
@@ -94,7 +96,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
         ctx={ctx}
         close={close}
         selectedRows={result.apps}
-        initialSelection={{ ...description, searchBrand, scene, apps: result.apps.map((app) => app.id), types, locales }}
+        initialSelection={{ ...description, themeOnly: hasImages && themeOnly, searchBrand, scene, apps: result.apps.map((app) => app.id), types, locales }}
         batchNotice={result.missingFacts > 0
           ? "В " + result.missingFacts + " карточках пока нет фактов о функциях. Добавьте их для предметного описания."
           : undefined}
@@ -160,7 +162,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
           </span>
         </div>
         <p className="muted">
-          Для точного поиска укажите бренд отдельно от названия приложения.{" "}
+          {!(themeOnly && hasImages) && "Для точного поиска укажите бренд отдельно от названия приложения. "}
           <a href="/api/batch-template" download="BATCH_APP_IMPORT_AI.md">Скачать шаблон для AI</a>
         </p>
         <fieldset className="batch-materials" disabled={!!pending}>
@@ -181,11 +183,13 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
             ))}
           </div>
         </fieldset>
-        {hasImages && (
+        {hasImages && <ThemeOnlyToggle enabled={themeOnly} change={setThemeOnly}
+          busy={!!pending} withText={hasText} importing />}
+        {hasImages && !themeOnly && (
           <BrandSearch enabled={searchBrand} change={setSearchBrand}
             available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={!!pending} />
         )}
-        {hasImages && <SceneFields value={scene} change={setScene} batch busy={!!pending}
+        {hasImages && !themeOnly && <SceneFields value={scene} change={setScene} batch busy={!!pending}
           paired={types.includes("icon") && types.includes("banner")} />}
         {hasText && <DescriptionFields value={description} change={setDescription}/>}
         <LocalePicker

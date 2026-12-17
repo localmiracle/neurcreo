@@ -1,7 +1,8 @@
 "use client";
 import { SceneFields } from "./SceneFields";
 import { sceneSettings, effectiveScene } from "@/lib/creative-scene";
-import { BrandSearch } from "./BrandPreparation";
+import { BrandSearch, ThemeOnlyToggle } from "./BrandPreparation";
+import { supportsThemeOnly, themeOnlyFields } from "@/lib/theme-only";
 import { useRef, useState, type FormEvent } from "react";
 import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
 import {
@@ -132,9 +133,11 @@ export default function Generation({
     [brandMaskPercent, setBrandMaskPercent] = useState(
       Number(initial?.brandMaskPercent ?? 55),
     ),
+    [themeOnlyChoice, setThemeOnly] = useState(initial?.themeOnly === true),
+    [prompt, setPrompt] = useState(String(initial?.prompt || "")),
     [appStubStyle, setAppStubStyle] = useState(!!initial?.appStubStyle),
     [appStubPercent, setAppStubPercent] = useState(
-      Number(initial?.appStubPercent ?? 70),
+      initial?.themeOnly ? 70 : Number(initial?.appStubPercent ?? 70),
     ),
     [creativeTextLocale, setCreativeTextLocale] = useState(
       String(initial?.creativeTextLocale || "en-US"),
@@ -144,6 +147,8 @@ export default function Generation({
     [presetName, setPresetName] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1);
+  const canUseTheme = !source && supportsThemeOnly(types);
+  const themeOnly = canUseTheme && themeOnlyChoice;
   const stubEnabled = appStubStyle && appStubPercent > 0;
   const apps = useLoad<Page>(
     "applications?size=100&page=" + page + "&q=" + encodeURIComponent(search),
@@ -159,7 +164,7 @@ export default function Generation({
   ];
   const single = app || options.find((v) => v.id === ids[0]);
   const refs = useLoad<Page>(
-    single && ids.length === 1
+    !themeOnly && single && ids.length === 1
       ? "materials?kind=brand-assets&brand=" + single.brand_id + "&size=100"
       : null,
     ctx.revision,
@@ -197,7 +202,7 @@ export default function Generation({
       types.includes("visual-check") ||
       types.includes("reference-analysis");
   const paired = types.includes("icon") && types.includes("banner");
-  const sceneOptions = visual && (!aiVisual || !stubEnabled)
+  const sceneOptions = !themeOnly && visual && (!aiVisual || !stubEnabled)
     ? effectiveScene(scene, aiVisual ? controls : {}, mockup, ids)
     : undefined;
   const listedScreens = shots.data?.items || [];
@@ -208,7 +213,7 @@ export default function Generation({
   const orderedScreens = screenIds.filter((id) => portraitShots.some((r) => r.id === id));
   const completeScreens = !screenIds.length || (orderedScreens.length === count && orderedScreens.length === screenIds.length);
   const missingScreens = mockup && shots.data && orderedScreens.length !== screenIds.length;
-  const missingRefs = aiVisual && refs.data && refids.some(id => !references.some(r => r.id === id));
+  const missingRefs = !themeOnly && aiVisual && refs.data && refids.some(id => !references.some(r => r.id === id));
   const available =
     (!types.includes("embedding") ||
       (cap?.connected &&
@@ -368,6 +373,7 @@ export default function Generation({
         review: f.has("review"),
         elements: Object.fromEntries(elementControls.map((k) => [k, f.get(k) || "auto"])),
         objectDetails: aiVisual && objectMode !== "auto" ? objectDetails : "",
+        ...(themeOnly ? themeOnlyFields(types) : {}),
       };
       const stayInContext = () => {
         if (batch || type === "automation") {
@@ -725,7 +731,9 @@ export default function Generation({
             </p>
           </fieldset>
         )}
-        {aiVisual && (
+        {canUseTheme && <ThemeOnlyToggle enabled={themeOnly} change={setThemeOnly}
+          busy={busy} withText={types.includes("metadata")} />}
+        {aiVisual && !themeOnly && (
           <>
             <Field title={"Соответствие стилю бренда · " + strength + " / 100"}>
               <input
@@ -921,9 +929,10 @@ export default function Generation({
         {types.includes("metadata") && (
           <DescriptionFields apps={selectedApps} full={writesFull} value={description} change={setDescription}/>
         )}
-        {(visual || needText) && (
+        {((visual && !themeOnly) || needText) && (
           <Field
             title={
+              themeOnly ? tr("Задание только для описаний") :
               mockup && !aiVisual && !needText
                 ? "Фон и стиль серии"
                 : "Задание для модели"
@@ -932,7 +941,8 @@ export default function Generation({
             <textarea
               name="prompt"
               rows={3}
-              defaultValue={String(initial?.prompt || "")}
+              value={prompt}
+              onChange={event => setPrompt(event.target.value)}
               placeholder={
                 mockup && !needText
                   ? "Например, тёмный базальт, янтарная лава и дым вдоль горизонта…"

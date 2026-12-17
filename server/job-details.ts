@@ -38,6 +38,7 @@ function recoverSettings(tasks: Task[], apps: string[]): Settings {
     strength: prompt.brandStrength, elements: prompt.elements,
     objectDetails: (prompt.objects as Settings)?.details,
     creativeTextLocale: (prompt.creativeText as Settings)?.locale,
+    themeOnly: input.themeOnly === true,
     appStubStyle: (prompt.appStub as Settings)?.enabled,
     appStubPercent: (prompt.appStub as Settings)?.strengthPercent,
     brandMaskPercent: (prompt.brandMasking as Settings)?.coveragePercent,

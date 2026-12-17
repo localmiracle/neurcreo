@@ -132,6 +132,7 @@ export const taskInput = z.object({
   expectedWebLogoHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   obscureBrandMark: z.boolean().default(false),
   brandMaskPercent: z.number().int().min(20).max(90).default(55),
+  themeOnly: z.boolean().default(false),
   appStubStyle: z.boolean().default(false),
   appStubPercent: z.number().int().min(0).max(100).default(70),
   creativeTextLocale: z

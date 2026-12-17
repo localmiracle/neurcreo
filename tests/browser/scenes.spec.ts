@@ -2,8 +2,12 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-async function review(page: Page, view: string) {
-  const panel = page.locator(".scene-options[open]");
+async function review(
+  page: Page,
+  view: string,
+  selector = ".scene-options[open]",
+) {
+  const panel = page.locator(selector);
   await expect(panel).toBeVisible();
   for (const [width, height] of [
     [1920, 1080],
@@ -14,7 +18,10 @@ async function review(page: Page, view: string) {
   ]) {
     await page.setViewportSize({ width, height });
     await panel.evaluate((e) =>
-      e.scrollIntoView({ block: "start", behavior: "instant" }),
+      e.scrollIntoView({
+        block: e.clientHeight < 130 ? "center" : "start",
+        behavior: "instant",
+      }),
     );
     await page.evaluate(() => document.fonts.ready);
     expect(
@@ -42,10 +49,7 @@ async function review(page: Page, view: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-test("Сюжет пары, ручной выбор, панорама и массовая форма", async ({
-  page,
-}) => {
-  test.setTimeout(110000);
+async function openCreative(page: Page) {
   const id = randomUUID().slice(0, 8);
   async function post(name: string, data: unknown) {
     const res = await page.request.post("/api/" + name, {
@@ -72,6 +76,7 @@ test("Сюжет пары, ручной выбор, панорама и масс
       {
         name: "KG999 Splash Tackle",
         brand: "KG999",
+        theme: "KG-999 Тихое горное озеро, ловля рыбы на удочку",
         package: "test.scene.a" + id,
       },
     ]),
@@ -79,6 +84,13 @@ test("Сюжет пары, ручной выбор, панорама и масс
   });
   await page.goto("/#application/" + apps[0].id + "/creative");
   await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
+}
+
+test("Сюжет пары, ручной выбор, панорама и массовая форма", async ({
+  page,
+}) => {
+  test.setTimeout(110000);
+  await openCreative(page);
   const asset = page.getByRole("combobox", { name: "Материал", exact: true });
   const group = page.locator(".scene-options");
   const box = (name: string) =>
@@ -161,4 +173,129 @@ test("Сюжет пары, ручной выбор, панорама и масс
   await box("Девушка").check();
   await country.selectOption("GS");
   await review(page, "scene-bulk");
+});
+
+test("Полностью белая заглушка из карточки, повтор, откат выбора и быстрый импорт", async ({
+  page,
+}) => {
+  test.setTimeout(100000);
+  await openCreative(page);
+  const asset = page.getByRole("combobox", { name: "Материал", exact: true });
+  const toggle = page.getByRole("checkbox", {
+    name: "Полностью белая заглушка",
+    exact: true,
+  });
+  const mask = page.getByRole("checkbox", { name: /Прикрыть логотип/ });
+  const game = page.getByRole("checkbox", {
+    name: /Стиль заглушки приложения/,
+  });
+  const note = page.locator("textarea[name=prompt]");
+  await expect(toggle).not.toBeChecked();
+  await asset.selectOption("screenshot");
+  await expect(toggle).toHaveCount(0);
+  await asset.selectOption("banner");
+  await expect(toggle).toBeVisible();
+  await asset.selectOption("pair");
+  await note.fill("TEST запрос не передавать");
+  await mask.check();
+  await game.check();
+  await toggle.press("Space");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeChecked();
+  for (const field of [
+    note,
+    mask,
+    game,
+    page.locator(".scene-options"),
+    page.getByLabel("Искать бренд в интернете"),
+  ]) {
+    await expect(field).toHaveCount(0);
+  }
+  await toggle.uncheck();
+  await expect(note).toHaveValue("TEST запрос не передавать");
+  await expect(mask).toBeChecked();
+  await expect(game).toBeChecked();
+  await toggle.check();
+  await review(page, "theme-only", ".theme-only");
+  const submit = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/jobs"),
+  );
+  await page.getByRole("button", { name: "Запустить", exact: true }).click();
+  const response = await submit;
+  expect(response.status(), await response.text()).toBe(200);
+  expect(response.request().postDataJSON()).toMatchObject({
+    themeOnly: true,
+    searchBrand: false,
+    useBrandRefs: false,
+    prompt: "",
+    refs: [],
+    appStubStyle: false,
+    obscureBrandMark: false,
+  });
+  const job = await response.json();
+  expect(job.tasks).toBe(2);
+  const { items } = await (
+    await page.request.get("/api/tasks?job=" + job.id)
+  ).json();
+  for (const task of items) {
+    expect(JSON.parse(task.input.prompt).appTheme).toContain("горное озеро");
+    expect(task.input.prompt).not.toMatch(/KG-?999|Splash|TEST|brand|casino/i);
+    expect(task.input.refs).toEqual([]);
+  }
+  await page.goto("/#automation");
+  await page
+    .getByRole("button", { name: "Повторить", exact: true })
+    .first()
+    .click();
+  await expect(toggle).toBeChecked();
+  await expect(mask).toHaveCount(0);
+  await review(page, "theme-repeat", ".theme-only");
+  await page.keyboard.press("Escape");
+  await page.goto("/#applications");
+  await page
+    .getByRole("button", { name: "Добавить списком", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await toggle.check();
+  await expect(
+    dialog.getByText(/Настройки описаний не меняются/),
+  ).toBeVisible();
+  const list = dialog.getByRole("textbox", { name: "Список приложений" });
+  await list.fill("TEST Прилив");
+  const run = dialog.getByRole("button", { name: "Запустить для списка" });
+  await run.click();
+  await expect(dialog.getByRole("alert")).toContainText("нет темы");
+  await list.fill(
+    JSON.stringify([
+      {
+        name: "TEST Прилив",
+        brand: "TEST Brand",
+        theme: "Расписание приливов и отливов",
+      },
+    ]),
+  );
+  await review(page, "theme-batch", ".theme-only");
+  const upload = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && r.url().endsWith("/api/import-apps"),
+  );
+  await run.click();
+  const uploaded = await upload;
+  expect(uploaded.status(), await uploaded.text()).toBe(200);
+  const data = await uploaded.json();
+  const tasks = (
+    await (await page.request.get("/api/tasks?job=" + data.job.id)).json()
+  ).items;
+  expect(tasks).toHaveLength(3);
+  for (const task of tasks) {
+    const brief = JSON.parse(task.input.prompt);
+    if (task.kind === "metadata") {
+      expect(brief.brand).toBe("TEST Brand");
+      expect(task.input.themeOnly).toBeUndefined();
+    } else {
+      expect(brief.appTheme).toContain("приливов");
+      expect(brief.brand).toBeUndefined();
+      expect(task.input.themeOnly).toBe(true);
+    }
+  }
 });

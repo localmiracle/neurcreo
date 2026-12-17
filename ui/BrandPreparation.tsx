@@ -3,6 +3,34 @@ import { useId } from "react";
 import { tr } from "@/lib/i18n";
 import type { Preparation } from "@/server/brand-direction";
 
+export function ThemeOnlyToggle({
+  enabled, change, busy, withText, importing = false,
+}: {
+  enabled: boolean;
+  change: (enabled: boolean) => void;
+  busy: boolean;
+  withText: boolean;
+  importing?: boolean;
+}) {
+  const hint = useId();
+  return (
+    <div className="brand-note theme-only">
+      <label className="check">
+        <input type="checkbox" name="themeOnly" checked={enabled} disabled={busy}
+          aria-describedby={hint} onChange={event => change(event.currentTarget.checked)} />
+        {tr("Полностью белая заглушка")}
+      </label>
+      <span className="muted" id={hint} aria-live="polite">
+        {enabled ? tr(importing
+          ? "Для каждой картинки берём только тему из карточки. Укажите theme или facts для новых приложений."
+          : "Для картинки берём только «Подтверждённые функции» из карточки. Поиск и референсы отключены.")
+          : tr("Только тема приложения, без бренда, надписей и азартной символики.")}
+        {enabled && withText && " " + tr("Настройки описаний не меняются.")}
+      </span>
+    </div>
+  );
+}
+
 export function BrandSearch({
   enabled,
   change,
@@ -51,7 +79,8 @@ const reasons = {
   invalid: "Уточните название бренда",
 };
 
-export function BrandOrigin({ value }: { value: unknown }) {
+export function BrandOrigin({ value, themeOnly }: { value: unknown; themeOnly?: unknown }) {
+  if (themeOnly === true) return <strong>{tr("Полностью белая заглушка")}</strong>;
   if (!value || typeof value !== "object") return null;
   const { mode, sources, reason, logo, indexed } = value as Preparation;
   const label = {

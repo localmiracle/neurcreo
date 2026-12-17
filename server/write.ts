@@ -35,6 +35,7 @@ import {
 import { saveMaterial, bumpBrand, report } from "./materials";
 import { batchImportInput, batchMissingFacts, batchPackagePrefix, batchRows } from "./batch-apps";
 import { hash } from "./auth";
+import { normalizeThemeOnly } from "./theme-only";
 import { enqueue, referenceAnalysis } from "./jobs";
 import { configure } from "./providers";
 import { imageFile } from "./storage";
@@ -479,6 +480,7 @@ export async function write(t: Tx, a: Actor, path: string, body: unknown) {
     const x = z
       .object({ name, settings: taskInput.omit({ requestKey: true }) })
       .parse(body);
+    normalizeThemeOnly(x.settings);
     for (const id of x.settings.apps) await application(t, a, id);
     const [r] =
       await t`insert into presets(org_id,name,settings) values(${a.org_id},${x.name},${json(x.settings)}) returning *`;

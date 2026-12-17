@@ -2590,3 +2590,15 @@ details.listing-preview:not([open]) summary {
 .scene-options, .scene-options :is(summary, select, input, button) { scroll-margin-block: 74px 20px; }
 .scene-fields .field > .muted { font-weight: 400; }
 .scene-options[open] summary span { display: none; }
+
+.brand-note.theme-only {
+  gap: 2px;
+  padding: 6px 10px 10px;
+  border-radius: 6px;
+  background: var(--side);
+}
+.theme-only .check { min-height: 30px; cursor: pointer; font-weight: 560; }
+.theme-only .check input { flex: none; margin: 0; }
+.theme-only .muted { padding-inline-start: 21px; }
+.theme-only:has(:checked) { background: var(--sub); }
+.theme-only input { scroll-margin-block: 78px 30px; }

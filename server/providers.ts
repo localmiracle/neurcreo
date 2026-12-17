@@ -2,6 +2,7 @@ import { z } from "zod";
 import { check, json, type Actor, type Tx } from "./db";
 import { decrypt, encrypt } from "./auth";
 import { settingsInput, listing } from "../lib/schema";
+import { themeOnlyRule } from "./theme-only";
 import { bytes } from "./storage";
 export type Provider = "openai" | "compatible" | "gemini" | "nlp";
 export async function connection(t: Tx, org: string, p: Provider) {
@@ -88,6 +89,7 @@ export type RequestData = {
   maskKey?: string;
   source?: string;
   webLogo?: Buffer;
+  themeOnly?: boolean;
   width: number;
   height: number;
   locale: string;
@@ -173,6 +175,10 @@ function parseText(
   ).parse(JSON.parse(text));
 }
 export async function generate(req: RequestData, key: string): Promise<Output> {
+  if (req.themeOnly) check(
+    (req.kind === "icon" || req.kind === "banner") && !req.refs.length && !req.source && !req.maskKey && !req.webLogo,
+    422, "Белая заглушка не поддерживает исходники и референсы.",
+  );
   const analysis = req.kind === "reference-analysis",
     intent = req.kind === "intent-analysis",
     visualCheck = req.kind === "visual-check",
@@ -193,7 +199,7 @@ export async function generate(req: RequestData, key: string): Promise<Output> {
           ? analysisRule
           : text
             ? textRule
-            : visualRule;
+            : req.themeOnly ? themeOnlyRule : visualRule;
   const refs = await Promise.all(
     req.refs.map(async (r) => ({ ...r, buffer: await bytes(r.key) })),
   );

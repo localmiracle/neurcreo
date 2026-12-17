@@ -294,7 +294,7 @@ export default function CreativeWorkbench({
           <div className="form-body">
             <b>{current.name}</b>
             <Badge value={current.status} />
-            <BrandOrigin value={current.payload.preparation} />
+            <BrandOrigin value={current.payload.preparation} themeOnly={current.payload.themeOnly} />
             <dl className="property-list">
               <dt>Материал</dt>
               <dd>{label(current.kind)}</dd>

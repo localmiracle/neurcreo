@@ -1,6 +1,7 @@
 import { brandPlan, direction, displayBrand, type Preparation } from "./brand-direction";
 import { sceneBrief, type SceneContext } from "./creative-scene";
 import { effectiveScene, sceneForApp } from "../lib/creative-scene";
+import { normalizeThemeOnly, verifiedTheme, themeOnlyBrief } from "./theme-only";
 import { researchBrand } from "./brand-search";
 import { ageNote, isTemporaryPackage, packageCount, withoutNotice, withNotice } from "../lib/listing-options";
 import { listingGuidance } from "../lib/aso-guidance";
@@ -80,6 +81,7 @@ function referenceGuide(
 export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   permit(a, roles.operate);
   const x = taskInput.parse(raw);
+  normalizeThemeOnly(x);
   const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
   if (x.scene) x.scene = stubEnabled ? undefined :
     effectiveScene(x.scene, x.elements, x.types.includes("mockup"), x.apps);
@@ -131,7 +133,8 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
       app.locales = languages;
       await audit(t, a, "app.updated", app.name, { id: app.id, addedLocales });
     }
-    const docs =
+    const theme = x.themeOnly ? verifiedTheme(app.facts, app.name, b.name, app.package) : undefined;
+    const docs = x.themeOnly && !x.types.includes("metadata") ? [] :
       await t`select id,version,title,category,source,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category not in ('Гипотеза','Наблюдение') order by brand_id nulls last,title limit 5`;
     // A real brand mark takes priority over decorative references. Only consider
     // the latest revision of each series, so a disabled revision stays disabled.
@@ -389,13 +392,14 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           : visual
             ? cap.imageModel
             : cap.textModel;
-        const keywords =
+        const themeOnly = visual && theme !== undefined;
+        const keywords = themeOnly ? [] :
           await t`select keyword,cluster,priority,relevance,status from brand_keywords where brand_id=${b.id} and locale=${loc} and status='active' order by priority desc limit 100`;
         const objectMode = x.elements["Объекты"];
         const objects = visual && x.objectDetails && objectMode && objectMode !== "auto"
           ? { mode: objectMode, details: x.objectDetails }
           : undefined;
-        const brandOnly = visual && !stubEnabled;
+        const brandOnly = visual && !stubEnabled && !themeOnly;
         const identity = brandOnly ? displayBrand(b.name, app.name) : b.name;
         const plan = brandOnly ? brandPlan({
           name: identity,
@@ -479,7 +483,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           minOccurrences: isTemporaryPackage(app.package) ? 0 : 2,
           maxBodyLength: 4000 - (disclaimer ? Array.from(disclaimer).length + 2 : 0),
         } : undefined;
-        const prompt = {
+        const prompt = themeOnly ? undefined : {
           task: kind,
           listingGuidance: text ? listingGuidance : undefined,
           userIntents: text ? [...new Set([b.profile.intents, x.userIntents]
@@ -522,18 +526,19 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             422,
             "Превышен лимит заданий рабочего пространства",
           );
-          const taskPrompt = JSON.stringify({
+          const taskPrompt = JSON.stringify(themeOnly ? themeOnlyBrief(theme,kind,width,height,i) : {
             ...prompt,
             brandDirection: plan ? direction(plan,kind,x.strength,x.elements,x.obscureBrandMark,undefined,customSubject) : undefined,
             artDirection: plan ? sceneBrief(sceneContext,kind,i,plan.mode === "fallback") : undefined,
           });
           const [created] =
             await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt:taskPrompt, refs, preparation:plan,
+            themeOnly:themeOnly || undefined,
             sceneContext:plan && (plan.mode === "search" || addIndexedLogo) ? sceneContext : undefined,
             imageQuality:visual ? imageQuality(x.provider,model) : undefined,
             expectedWebLogoHash:x.expectedWebLogoHash,
             addIndexedLogo:addIndexedLogo ? true : undefined,
-            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: visual ? 4 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 4 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -736,7 +741,7 @@ export async function processOne() {
       const expected = input.expectedWebLogoHash || input.webLogoHash;
       // The persisted brief contains the hash, never the PNG. Restore the exact
       // reference after e.g. a provider 429 instead of silently generating without it.
-      if (preparation && (preparation.mode === "search" || expected ||
+      if (!input.themeOnly && preparation && (preparation.mode === "search" || expected ||
         (input.addIndexedLogo && process.env.BRAND_IMAGE_INDEX_FILE))) {
         const lookup = input.provider === "openai" ? providerConnection :
           await db.begin(t => connection(t,a.org_id,"openai"));
@@ -785,6 +790,7 @@ export async function processOne() {
             )),
             refs: input.refs.map((r: { id: string }) => r.id),
             source: "ai",
+            themeOnly: input.themeOnly,
             preparation: input.preparation,
             imageQuality: input.imageQuality,
             webLogoHash: input.webLogoHash,

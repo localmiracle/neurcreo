@@ -586,11 +586,25 @@ input:disabled {
 .field small {
   text-align: right;
 }
+.element-controls,
+.element-controls :is(summary, select, textarea) {
+  scroll-margin-block: 74px 20px;
+}
+.element-controls-lead {
+  font-size: 12px;
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
 .element-control {
   display: grid;
   align-content: start;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+}
+.element-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .check {
   display: inline-flex;

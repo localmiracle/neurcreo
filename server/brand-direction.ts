@@ -104,6 +104,40 @@ export function brandPlan(input: {
   return { mode: "search", name, model };
 }
 
+// Encode the UI modes in the provider brief even when app stub styling
+// bypasses brand preparation. No free-form keys become instructions.
+const categories = {
+  Логотип: "brand mark",
+  Персонаж: "person or mascot",
+  Объекты: "supporting props",
+  Фон: "decorative background",
+  Текст: "additional copy separate from the brand name",
+};
+
+export function elementInstructions(controls: Record<string, string>) {
+  const rules: string[] = [];
+  for (const [key, description] of Object.entries(categories)) {
+    switch (controls[key]) {
+      case "required":
+        rules.push(
+          "Include " + description + ". Follow explicit detail choices.",
+        );
+        break;
+      case "excluded":
+        rules.push("Omit " + description + " even if present in a reference.");
+        break;
+      case "preserve":
+        rules.push(
+          "Preserve " +
+            description +
+            " as supplied in the source or reference. Do not invent a substitute if absent.",
+        );
+        break;
+    }
+  }
+  return rules.length ? rules : undefined;
+}
+
 export function direction(
   plan: Preparation,
   kind: string,
@@ -121,8 +155,9 @@ export function direction(
   return {
     priority:
       "The brand is the subject. Never derive scenery, activities, or artwork from a product subtitle, listing, draft theme or package name. Follow explicit element exclusions over decorative suggestions.",
-    fidelity:
-      strength === 100
+    fidelity: !logo
+      ? "Use the permitted style only. No logo, wordmark or brand lettering."
+      : strength === 100
         ? "Strict brand fidelity. Match the available mark, proportions, palette and typography. Only the supporting composition may change. The brand is the main focal point."
         : "Match the supplied brand identity at " +
           strength +
@@ -153,7 +188,8 @@ export function direction(
       ? [
           customSubject
             ? "Original premium brand design. Use only the requested subjects."
-            : "Original premium casino brand design.",
+            : "Original premium brand design with restrained gaming accents.",
+          "Prefer light décor and material finish. Never add gaming machines, numbered reels or betting wheels unless explicitly requested in artDirection.subject.",
           "Never claim an official logo. No unrelated lifestyle scenes, extra titles, bonus promises or tiny labels.",
           logo
             ? "Create a distinctive custom typographic treatment of the complete brand name " +

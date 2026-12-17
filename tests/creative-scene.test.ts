@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   countries,
+  accentProps,
+  gambleProps,
   effectiveScene,
+  hardGambleMotifs,
+  isHardGamble,
   sceneForApp,
   sceneSchema,
   sceneSettings,
@@ -26,15 +30,14 @@ test("Автоподбор для 40 приложений держит пали�
   for (let i = 1; i < banners.length; i++)
     assert.notEqual(banners[i].subject, banners[i - 1].subject);
   assert.ok(banners.every((b) => !b.accent));
-  assert.equal(
-    new Set(
-      Array.from(
-        { length: 8 },
-        (_, i) => sceneBrief(base, "icon", i, true)?.subject,
-      ),
-    ).size,
-    8,
+  const icons = Array.from(
+    { length: 8 },
+    (_, i) => sceneBrief(base, "icon", i, true)?.subject,
   );
+  assert.equal(new Set(icons).size, 8);
+  for (const subject of icons) {
+    assert.doesNotMatch(String(subject), /slot machine|roulette wheel|777/);
+  }
   assert.deepEqual(sceneBrief(base, "banner", 0, true), banners[0]);
   assert.notEqual(
     sceneBrief({ ...base, seed: 1 }, "banner", 0, true)?.subject,
@@ -64,7 +67,11 @@ test("Профиль, библиотека и найденный стиль со
     undefined,
   );
   const hidden = sceneBrief(
-    { ...base, controls: { Персонаж: "excluded" }, seed: 9 },
+    {
+      ...base,
+      controls: { Персонаж: "excluded" },
+      settings: sceneSettings({ motifs: ["sevens", "tiger", "woman", "man"] }),
+    },
     "banner",
     0,
     true,
@@ -88,6 +95,19 @@ test("Профиль, библиотека и найденный стиль со
   );
   assert.match(coins!.subject!, /coins/);
   assert.doesNotMatch(JSON.stringify(coins), /tiger|slot|roulette|777/);
+  assert.ok(hardGambleMotifs.every(isHardGamble));
+  assert.ok(gambleProps.includes("coins"));
+  assert.equal(new Set([...accentProps, ...gambleProps]).size, 12);
+  const forced = sceneBrief(
+    {
+      ...base,
+      settings: sceneSettings({ motifs: ["sevens"] }),
+    },
+    "icon",
+    0,
+    true,
+  );
+  assert.match(forced!.subject!, /777/);
 });
 
 test("Явный выбор сохраняется при нахождении бренда. Регион появляется один раз, флаг по отдельному выбору", () => {
@@ -178,4 +198,40 @@ test("Область применения, совместимость и про�
     ).minimal,
     false,
   );
+});
+
+test("Неизвестный бренд · автоподбор для пары не возвращает игровые автоматы через постановку сцены", () => {
+  for (const appIndex of Array.from({ length: 40 }, (_, i) => i)) {
+    for (let i = 0; i < 8; i++) {
+      const c = { ...base, appIndex, seed: 207 };
+      const icon = sceneBrief(c, "icon", i, true)!;
+      const banner = sceneBrief(c, "banner", i, true)!;
+      assert.doesNotMatch(
+        JSON.stringify([icon, banner]),
+        /slot|777|roulette|reels|cabinet|spinning wheel/i,
+      );
+      assert.equal(icon.finish, banner.finish);
+      if (icon.subject?.includes(": ")) {
+        const detail = icon.subject.split(": ")[1].replace(/\.$/, "");
+        assert.ok(banner.subject?.includes(detail));
+      }
+    }
+  }
+  for (const [motif, expected] of [
+    ["reels", /slot reel/],
+    ["roulette", /roulette wheel/],
+    ["sevens", /777/],
+  ] as const) {
+    const c = { ...base, settings: sceneSettings({ motifs: [motif] }) };
+    for (const kind of ["icon", "banner"]) {
+      assert.match(sceneBrief(c, kind, 0, true)!.subject!, expected);
+      const hidden = sceneBrief(
+        { ...c, controls: { Объекты: "excluded" } },
+        kind,
+        0,
+        true,
+      );
+      assert.doesNotMatch(JSON.stringify(hidden), expected);
+    }
+  }
 });

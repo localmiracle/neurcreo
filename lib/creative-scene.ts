@@ -10,23 +10,35 @@ export const treatments = [
   "midnight",
 ] as const;
 export const subjects = ["tiger", "mascot", "woman", "man", "pilot"] as const;
-export const props = [
-  "coins",
+export const accentProps = [
   "gift",
   "gems",
   "crown",
   "jester",
   "plane",
+] as const;
+export const gambleProps = [
+  "coins",
   "cards",
   "chips",
+  "dice",
   "roulette",
   "reels",
   "sevens",
-  "dice",
 ] as const;
+export const props = [...accentProps, ...gambleProps] as const;
 export const motifs = [...subjects, ...props] as const;
 export type Motif = (typeof motifs)[number];
 export const maxMotifs = 4;
+/** Only explicit scene choices may introduce these in fallback artwork. */
+export const hardGambleMotifs: readonly Motif[] = [
+  "roulette",
+  "reels",
+  "sevens",
+];
+export function isHardGamble(motif: Motif) {
+  return hardGambleMotifs.includes(motif);
+}
 
 // ISO 3166-1. Country is independent of the copy locale and the app's markets.
 export const countries =

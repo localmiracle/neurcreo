@@ -1227,7 +1227,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.mode,"web");
       assert.equal(row.payload.preparation.mode,"web");
-      assert.equal(row.input.promptVersion,4);
+      assert.equal(row.input.promptVersion,6);
       const art=JSON.parse(row.input.prompt).artDirection;
       assert.equal(art.finish,undefined);
       assert.match(art.subject,/gift box/);
@@ -1254,7 +1254,10 @@ test("KG999 · сначала поиск, затем иконка и банне�
     assert.equal(task.input.preparation.reason,"disabled");
     const fallback=imagePrompts.at(-1)!;
     assert.match(fallback,/75%/);
-    assert.match(fallback,/casino/i);
+    assert.match(fallback,/Never add gaming machines/);
+    const fallbackBrief=JSON.parse(task.input.prompt);
+    assert.equal(fallbackBrief.artDirection.subject,undefined);
+    assert.doesNotMatch(fallback,/slot machine|slot reel|roulette wheel|777/i);
     assert.match(fallback,/unobstructed/);
     assert.doesNotMatch(fallback,/авиабилеты|рыбалка|smoke|plasma|Splash Tackle/i);
     const [app]=await db`select facts from applications where id=${rows[0].app_id}`;
@@ -1291,6 +1294,7 @@ test("Неподтверждённый поиск включает общий с
       assert.doesNotMatch(row.input.prompt,/билеты|рейсы|test.rare/);
       const art=JSON.parse(row.input.prompt).artDirection;
       assert.ok(art.finish);
+      assert.doesNotMatch(JSON.stringify(art),/slot machine|slot reel|roulette|777/i);
       finishes.add(art.finish);
       if(row.kind==="banner"){
         assert.match(art.accent,/Brazil/);

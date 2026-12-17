@@ -223,7 +223,7 @@ test("Изображение, редактор, доступ к файлу и р
   await page.reload();
   await page.getByText("Контроль элементов", { exact: true }).click();
   const mode = page.locator('select[name="Объекты"]');
-  const objects = page.getByRole("textbox", { name: "Какие объекты", exact: true });
+  const objects = page.getByRole("textbox", { name: "Уточнение к объектам", exact: true });
   await expect(objects).toHaveCount(0);
   await mode.selectOption("required");
   await objects.fill("Две золотые монеты в правом углу");

@@ -3,7 +3,7 @@ import { SceneFields } from "./SceneFields";
 import { sceneSettings, effectiveScene } from "@/lib/creative-scene";
 import { BrandSearch, ThemeOnlyToggle } from "./BrandPreparation";
 import { supportsThemeOnly, themeOnlyFields } from "@/lib/theme-only";
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
 import {
   type Context,
@@ -24,25 +24,37 @@ import { tr } from "@/lib/i18n";
 import { isTemporaryPackage } from "@/lib/listing-options";
 import { localeName, playLocales } from "@/lib/locales";
 const elementControls = [
-  "Логотип",
-  "Фон",
-  "Персонаж",
-  "Текст",
-  "Палитра",
-  "Объекты",
-  "Иконки",
-  "Макет устройства",
-];
+  {
+    key: "Логотип",
+    hint: "Фирменный знак или название бренда",
+  },
+  {
+    key: "Персонаж",
+    hint: "Люди и маскоты",
+  },
+  {
+    key: "Объекты",
+    hint: "Декор и игровые предметы",
+  },
+  {
+    key: "Фон",
+    hint: "Окружение главного объекта",
+  },
+  {
+    key: "Текст",
+    hint: "Надпись помимо названия бренда",
+  },
+] as const;
 const elementModes = [
-  ["auto", "Авто"],
-  ["required", "Добавить"],
-  ["excluded", "Исключить"],
-  ["preserve", "Сохранить"],
-];
+  ["auto", "Авто", "Модель решает"],
+  ["required", "Добавить", "Обязательно в кадре"],
+  ["excluded", "Убрать", "Не показывать"],
+  ["preserve", "Сохранить", "Как на референсе"],
+] as const;
 const objectExamples: Record<string, string> = {
-  required: "Например, золотые монеты на переднем плане",
-  excluded: "Например, карты и фишки",
-  preserve: "Например, золотой сундук справа",
+  required: "Например, золотые монеты слева от знака",
+  excluded: "Например, слот-машину и рулетку",
+  preserve: "Например, сундук справа как на референсе",
 };
 
 export default function Generation({
@@ -79,7 +91,10 @@ export default function Generation({
   const writesFull = field === "all" || field === "full";
   const initialElements = initial?.elements as Record<string, string> | undefined;
   const [controls,setControls] = useState<Record<string,string>>(initialElements || {});
+  const controlId = useId();
   const objectMode = controls["Объекты"] || "auto";
+  const hideLogo = controls["Логотип"] === "excluded";
+  const hideCopy = controls["Текст"] === "excluded";
   const [scene,setScene] = useState(() => sceneSettings(initial?.scene));
   const [objectDetails, setObjectDetails] = useState(String(initial?.objectDetails || ""));
   const screenUpload = useRef(false);
@@ -354,8 +369,8 @@ export default function Generation({
         searchBrand,
         scene: sceneOptions,
         useBrandRefs: mockup && !aiVisual ? false : auto,
-        obscureBrandMark: aiVisual ? obscureBrand : false,
-        brandMaskPercent: aiVisual && obscureBrand ? brandMaskPercent : 55,
+        obscureBrandMark: aiVisual && !hideLogo && obscureBrand,
+        brandMaskPercent: aiVisual && !hideLogo && obscureBrand ? brandMaskPercent : 55,
         appStubStyle: aiVisual ? appStubStyle : false,
         appStubPercent: aiVisual && appStubStyle ? appStubPercent : 70,
         creativeTextLocale: aiVisual ? creativeTextLocale : "en-US",
@@ -371,7 +386,9 @@ export default function Generation({
         } : {}),
         prompt: f.get("prompt") || "",
         review: f.has("review"),
-        elements: Object.fromEntries(elementControls.map((k) => [k, f.get(k) || "auto"])),
+        elements: Object.fromEntries(
+          elementControls.map(({ key }) => [key, f.get(key) || "auto"]),
+        ),
         objectDetails: aiVisual && objectMode !== "auto" ? objectDetails : "",
         ...(themeOnly ? themeOnlyFields(types) : {}),
       };
@@ -746,9 +763,9 @@ export default function Generation({
             </Field>
             <Field title="Язык текста на креативе">
               <select
-                value={creativeTextLocale}
+                value={hideCopy ? "none" : creativeTextLocale}
                 onChange={(e) => setCreativeTextLocale(e.target.value)}
-                disabled={busy}
+                disabled={busy || hideCopy}
               >
                 <option value="en-US">{localeName("en-US")} (en-US)</option>
                 <option value="en-GB">{localeName("en-GB")} (en-GB)</option>
@@ -760,11 +777,12 @@ export default function Generation({
                       {localeName(code)} ({code})
                     </option>
                   ))}
-                <option value="none">Без текста на картинке</option>
+                <option value="none" disabled={["required","preserve"].includes(controls["Текст"])}>Без текста на картинке</option>
               </select>
             </Field>
             <p className="muted">
-              Название бренда сохраняет исходное написание.
+              {hideCopy ? tr("Дополнительный текст выключен в контроле элементов.") :
+                hideLogo ? tr("Логотип выключен в контроле элементов.") : "Название бренда сохраняет исходное написание."}
             </p>
             <label className="check">
               <input
@@ -781,12 +799,13 @@ export default function Generation({
             <label className="check">
               <input
                 type="checkbox"
-                checked={obscureBrand}
+                disabled={hideLogo}
+                checked={!hideLogo && obscureBrand}
                 onChange={(e) => setObscureBrand(e.target.checked)}
               />{" "}
               Прикрыть логотип элементами поверх бренда
             </label>
-            {obscureBrand && (
+            {!hideLogo && obscureBrand && (
               <>
                 <Field
                   title={
@@ -844,13 +863,13 @@ export default function Generation({
                     : appStubPercent < 75
                       ? "Заметная обложка казуалки: вымышленное название и HUD смешаны с брендом и сценой."
                       : "Сильная заглушка: кадр читается как листинг игры — название, уровни, прогресс, пазл/шестерёнки."}{" "}
-                  {stubEnabled && "Можно сочетать с прикрытием логотипа."}
+                  {stubEnabled && !hideLogo && "Можно сочетать с прикрытием логотипа."}
                 </p>
               </>
             ) : (
               <p className="muted">
                 Тему приложения пропускаем.
-                {!obscureBrand && " Логотип оставляем открытым."}
+                {!hideLogo && !obscureBrand && " Логотип оставляем открытым."}
               </p>
             )}
             {references.length && ids.length === 1 ? (
@@ -868,33 +887,50 @@ export default function Generation({
                   ))}
               </div>
             ) : null}
-            <details>
-              <summary>Контроль элементов</summary>
+            <details className="element-controls">
+              <summary>{tr("Контроль элементов")}</summary>
+              {!stubEnabled && <p className="muted element-controls-lead">
+                {tr("Персонажей, предметы и палитру выберите в разделе «Сюжет и стиль».")}
+              </p>}
               <div className="two">
-                {elementControls.map((control) => {
-                  const isObjects = control === "Объекты";
+                {elementControls.map(({ key, hint }) => {
+                  const isObjects = key === "Объекты";
+                  const mode = controls[key] || "auto";
                   return (
-                    <div className="element-control" key={control}>
-                      <Field title={control}>
+                    <div className="element-control" key={key}>
+                      <Field title={key}>
                         <select
-                          name={control}
-                          value={controls[control] || "auto"}
-                          onChange={event => setControls({...controls, [control]:event.target.value})}
+                          name={key}
+                          aria-describedby={controlId+key}
+                          disabled={busy}
+                          value={mode}
+                          onChange={(event) =>
+                            setControls({ ...controls, [key]: event.target.value })
+                          }
                         >
-                          {elementModes.map(([value, name]) => (
-                            <option key={value} value={value}>{name}</option>
+                          {elementModes.map(([value, name, note]) => (
+                            <option key={value} value={value}
+                              disabled={key === "Текст" && creativeTextLocale === "none" && (value === "required" || value === "preserve")}>
+                              {tr(name+" · "+note)}
+                            </option>
                           ))}
                         </select>
                       </Field>
-                      {isObjects && objectMode !== "auto" && (
-                        <Field title="Какие объекты">
+                      <p className="muted element-hint" id={controlId+key}>
+                        {key === "Текст" && creativeTextLocale === "none"
+                          ? tr("Чтобы добавить текст, выберите язык креатива.") : tr(hint)}
+                      </p>
+                      {isObjects && mode !== "auto" && (
+                        <Field title="Уточнение к объектам">
                           <textarea
                             name="objectDetails"
                             rows={2}
                             maxLength={600}
                             value={objectDetails}
-                            onChange={(event) => setObjectDetails(event.target.value)}
-                            placeholder={objectExamples[objectMode]}
+                            onChange={(event) =>
+                              setObjectDetails(event.target.value)
+                            }
+                            placeholder={tr(objectExamples[mode])}
                           />
                         </Field>
                       )}

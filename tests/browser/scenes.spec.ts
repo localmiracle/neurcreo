@@ -299,3 +299,107 @@ test("Полностью белая заглушка из карточки, по
     }
   }
 });
+
+test("Пять контролей, ручные игровые предметы и совместимость режимов", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  page.setDefaultTimeout(7500);
+  await openCreative(page);
+  await page
+    .getByRole("combobox", { name: "Материал", exact: true })
+    .selectOption("pair");
+  await page
+    .getByRole("checkbox", { name: "Искать бренд в интернете" })
+    .uncheck();
+  const mask = page.getByRole("checkbox", { name: /Прикрыть логотип/ });
+  await mask.check();
+  const controls = page.locator(".element-controls");
+  await controls.locator("summary").press("Enter");
+  await expect(controls.locator("select")).toHaveCount(5);
+  for (const name of ["Логотип", "Персонаж", "Объекты", "Фон", "Текст"]) {
+    const select = controls.getByRole("combobox", { name, exact: true });
+    await expect(select).toHaveValue("auto");
+    await expect(select.locator("option")).toHaveText([
+      /^Авто/,
+      /^Добавить/,
+      /^Убрать/,
+      /^Сохранить/,
+    ]);
+  }
+  await controls
+    .getByRole("combobox", { name: "Логотип", exact: true })
+    .selectOption("excluded");
+  await expect(mask).toBeDisabled();
+  await expect(mask).not.toBeChecked();
+  await controls
+    .getByRole("combobox", { name: "Персонаж", exact: true })
+    .selectOption("required");
+  await controls
+    .getByRole("combobox", { name: "Фон", exact: true })
+    .selectOption("preserve");
+  await controls
+    .getByRole("combobox", { name: "Текст", exact: true })
+    .selectOption("excluded");
+  await expect(
+    page.getByRole("combobox", {
+      name: "Язык текста на креативе",
+      exact: true,
+    }),
+  ).toHaveValue("none");
+  const props = controls.getByRole("combobox", {
+    name: "Объекты",
+    exact: true,
+  });
+  await props.selectOption("required");
+  await controls.getByLabel("Уточнение к объектам").fill("Латунная подставка");
+  await review(page, "controls", ".element-controls[open]");
+  const scene = page.locator(".scene-options");
+  await scene.locator("summary").press("Enter");
+  const games = scene.getByRole("group", { name: "Гембл", exact: true });
+  const decor = scene.getByRole("group", { name: "Декор", exact: true });
+  await expect(decor.getByLabel("Подарок")).toBeVisible();
+  await expect(decor.getByLabel("Монеты")).toHaveCount(0);
+  await expect(games.getByRole("checkbox")).toHaveCount(7);
+  await games.getByLabel("Монеты").check();
+  await games.getByLabel("Слот 777").press("Space");
+  await scene.getByLabel("Тигр").check();
+  await expect(games.getByLabel("Рулетка")).not.toBeChecked();
+  await props.selectOption("excluded");
+  await expect(scene.getByLabel("Слот 777")).toHaveCount(0);
+  await props.selectOption("required");
+  await expect(games.getByLabel("Слот 777")).toBeChecked();
+  await scene
+    .getByRole("combobox", { name: "Деталь на иконке", exact: true })
+    .selectOption("sevens");
+  await review(page, "motifs");
+  const submit = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/jobs"),
+  );
+  await page.getByRole("button", { name: "Запустить", exact: true }).click();
+  const res = await submit;
+  expect(res.status(), await res.text()).toBe(200);
+  const job = await res.json();
+  const { items } = await (
+    await page.request.get("/api/tasks?job=" + job.id)
+  ).json();
+  expect(items).toHaveLength(2);
+  for (const task of items) {
+    const brief = JSON.parse(task.input.prompt);
+    expect(brief.elements).toEqual({
+      Логотип: "excluded",
+      Персонаж: "required",
+      Объекты: "required",
+      Фон: "preserve",
+      Текст: "excluded",
+    });
+    expect(brief.elementInstructions).toHaveLength(5);
+    expect(brief.objects.details).toBe("Латунная подставка");
+    expect(brief.brandMasking.enabled).toBe(false);
+    expect(brief.brandDirection.mark).toMatch(/Omit/);
+    expect(brief.creativeText.locale).toBe("none");
+    expect(brief.artDirection.subject).toContain("777");
+    if (task.kind === "banner")
+      expect(brief.artDirection.subject).toContain("tiger");
+  }
+});

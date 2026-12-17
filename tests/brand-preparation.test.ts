@@ -53,8 +53,9 @@ test("Публичное имя из карточки без темы и обя�
   const plan = brandPlan({ ...x, model: undefined });
   const brief = direction(plan, "icon", 100, {}, false);
   assert.match(brief.mark, /75%/);
-  assert.match(brief.concept!, /casino/i);
+  assert.match(brief.concept!, /restrained gaming/i);
   assert.match(brief.concept!, /999/);
+  assert.match(brief.concept!, /Never add gaming machines/);
   assert.doesNotMatch(
     direction(plan, "icon", 100, { Фон: "excluded" }, false).concept!,
     /slot drum/,

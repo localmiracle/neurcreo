@@ -8,7 +8,8 @@ import {
   type Motif,
   maxMotifs,
   subjects,
-  props,
+  accentProps,
+  gambleProps,
   treatments,
   sceneSettings,
   motifAllowed,
@@ -74,6 +75,7 @@ export function SceneFields({
       .sort((a, b) => compare.compare(a.name, b.name));
   }, [locale]);
   const hint = useId();
+  const focusId = useId();
   const [target, setTarget] = useState("");
   const appId = apps.some((app) => app.id === target) ? target : "";
   const value = sceneForApp(shared, appId);
@@ -299,11 +301,26 @@ export function SceneFields({
               </span>
             )}
             {group(t("Персонажи", "Characters"), subjects)}
-            {group(t("Предметы", "Props"), props)}
+            {group(t("Декор", "Accents"), accentProps)}
+            {controls["Объекты"] !== "excluded" && (
+              <>
+                {group(t("Гембл", "Gambling"), gambleProps)}
+                <span className="muted">
+                  {t(
+                    "Если бренд не найден, рулетку, барабаны и слот 777 добавляем только по вашему выбору.",
+                    "For unknown brands, roulette, reels and the 777 slot appear only when selected.",
+                  )}
+                </span>
+              </>
+            )}
             {paired && chosen.length > 1 && (
-              <label className="field">
-                <span>{t("Деталь на иконке", "Icon detail")}</span>
+              <div className="field">
+                <label htmlFor={focusId}>
+                  {t("Деталь на иконке", "Icon detail")}
+                </label>
                 <select
+                  id={focusId}
+                  aria-describedby={focusId + "-hint"}
                   name="sceneFocus"
                   value={chosen[0]}
                   onChange={(e) => {
@@ -319,13 +336,13 @@ export function SceneFields({
                     </option>
                   ))}
                 </select>
-                <span className="muted">
+                <span className="muted" id={focusId + "-hint"}>
                   {t(
                     "На баннере появятся все выбранные элементы.",
                     "The banner uses all selected elements.",
                   )}
                 </span>
-              </label>
+              </div>
             )}
             {controls["Фон"] !== "excluded" && (
               <>

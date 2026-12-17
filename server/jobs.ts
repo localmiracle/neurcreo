@@ -1,4 +1,4 @@
-import { brandPlan, direction, displayBrand, type Preparation } from "./brand-direction";
+import { brandPlan, direction, displayBrand, elementInstructions, type Preparation } from "./brand-direction";
 import { sceneBrief, type SceneContext } from "./creative-scene";
 import { effectiveScene, sceneForApp } from "../lib/creative-scene";
 import { normalizeThemeOnly, verifiedTheme, themeOnlyBrief } from "./theme-only";
@@ -82,6 +82,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   permit(a, roles.operate);
   const x = taskInput.parse(raw);
   normalizeThemeOnly(x);
+  if (x.elements["Логотип"] === "excluded") x.obscureBrandMark = false;
+  if (!x.themeOnly && x.creativeTextLocale === "none" && ["required","preserve"].includes(x.elements["Текст"]))
+    x.elements["Текст"] = "excluded";
   const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
   if (x.scene) x.scene = stubEnabled ? undefined :
     effectiveScene(x.scene, x.elements, x.types.includes("mockup"), x.apps);
@@ -470,9 +473,10 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                 strengthPercent: 0,
               }
           : undefined;
+        const noCopy = x.creativeTextLocale === "none" || x.elements["Текст"] === "excluded";
         const creativeText = visual ? {
-          locale: x.creativeTextLocale,
-          instruction: x.creativeTextLocale === "none"
+          locale: noCopy ? "none" : x.creativeTextLocale,
+          instruction: noCopy
             ? "Do not render readable marketing copy or UI words. Retain the brand mark unless explicitly excluded."
             : "Use " + x.creativeTextLocale + " for any requested copy. Preserve the exact spelling and script of brand names. No extra copy unless requested.",
         } : undefined;
@@ -511,6 +515,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           appStub,
           creativeText,
           elements: x.elements,
+          elementInstructions: visual ? elementInstructions(x.elements) : undefined,
           objects,
           exportSize: [width, height],
           frame: visual ? frameInstruction(kind, width, height) : undefined,
@@ -538,7 +543,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             imageQuality:visual ? imageQuality(x.provider,model) : undefined,
             expectedWebLogoHash:x.expectedWebLogoHash,
             addIndexedLogo:addIndexedLogo ? true : undefined,
-            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 4 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 6 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }

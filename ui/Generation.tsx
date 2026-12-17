@@ -140,6 +140,7 @@ export default function Generation({
     [presetName, setPresetName] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1);
+  const stubEnabled = appStubStyle && appStubPercent > 0;
   const apps = useLoad<Page>(
     "applications?size=100&page=" + page + "&q=" + encodeURIComponent(search),
     ctx.revision,
@@ -755,7 +756,7 @@ export default function Generation({
               />{" "}
               Подбирать активные референсы бренда
             </label>
-            {!appStubStyle && !source && !refids.length && (
+            {!stubEnabled && !source && !refids.length && (
               <BrandSearch enabled={searchBrand} change={setSearchBrand}
                 available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={busy} />
             )}
@@ -807,22 +808,25 @@ export default function Generation({
                 >
                   <input
                     type="range"
-                    min={20}
+                    min={0}
                     max={100}
                     step={5}
                     value={appStubPercent}
+                    aria-valuetext={stubEnabled ? appStubPercent + " %" : "0 %, заглушка выключена"}
                     onChange={(e) =>
                       setAppStubPercent(Number(e.target.value))
                     }
                   />
                 </Field>
                 <p className="muted">
-                  {appStubPercent < 45
+                  {!stubEnabled
+                    ? "Заглушка выключена. Используем стиль бренда без темы приложения."
+                    : appStubPercent < 45
                     ? "Лёгкий намёк на мобильную игру: едва заметный HUD, сцена в основном как обычный крео бренда."
                     : appStubPercent < 75
                       ? "Заметная обложка казуалки: вымышленное название и HUD смешаны с брендом и сценой."
                       : "Сильная заглушка: кадр читается как листинг игры — название, уровни, прогресс, пазл/шестерёнки."}{" "}
-                  Можно сочетать с прикрытием логотипа.
+                  {stubEnabled && "Можно сочетать с прикрытием логотипа."}
                 </p>
               </>
             ) : (

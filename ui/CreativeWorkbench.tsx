@@ -26,6 +26,18 @@ const galleryFilters: { id: GalleryFilter; title: string }[] = [
   { id: "screens", title: "Скрины" },
 ];
 
+// Keep keyboard and screen-reader order aligned with the two-column layout.
+// The original list still determines download numbering and version order.
+function pairIcons(rows: Entity[]) {
+  const icons = rows.filter(row => row.kind === "icon");
+  let index = 0;
+  return rows.flatMap(row => {
+    if (row.kind !== "icon") return [row];
+    const start = index++;
+    return start % 2 === 0 ? icons.slice(start, start + 2) : [];
+  });
+}
+
 export default function CreativeWorkbench({
   app,
   ctx,
@@ -213,9 +225,10 @@ export default function CreativeWorkbench({
             </div>
             {error && <p role="alert" className="alert">{error}</p>}
             <ul className="gallery-list">
-              {sorted.map((r) => (
+              {pairIcons(sorted).map((r) => (
                 <li
                   key={r.id}
+                  data-kind={r.kind}
                   className={r.id === current?.id ? "chosen" : ""}
                 >
                   <label className="gallery-check">
@@ -246,9 +259,9 @@ export default function CreativeWorkbench({
                     className="gallery-item-meta"
                     onClick={() => setFocus(r.id)}
                   >
-                    <b>{r.name}</b>
+                    <b title={r.name}>{r.name}</b>
                     <small>
-                      {label(r.kind)} ·{" "}
+                      <span>{label(r.kind)} · </span>
                       {String(r.payload.width)} × {String(r.payload.height)} · v
                       {r.version}
                     </small>

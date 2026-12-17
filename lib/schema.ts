@@ -130,7 +130,7 @@ export const taskInput = z.object({
   obscureBrandMark: z.boolean().default(false),
   brandMaskPercent: z.number().int().min(20).max(90).default(55),
   appStubStyle: z.boolean().default(false),
-  appStubPercent: z.number().int().min(20).max(100).default(70),
+  appStubPercent: z.number().int().min(0).max(100).default(70),
   creativeTextLocale: z
     .union([locale, z.literal("none")])
     .default("en-US"),

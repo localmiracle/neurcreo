@@ -122,6 +122,31 @@ test("KG999 · тема приложения, прикрытие логотип�
       expect(input.preparation).toBeUndefined();
     }
   }
+  await stub.check();
+  const power = page.getByRole("slider", { name: /Сила заглушки/ });
+  await power.press("Home");
+  await expect(power).toHaveValue("0");
+  await expect(search).toBeVisible();
+  await expect(page.getByText(/Заглушка выключена/)).toBeVisible();
+  const submitted = page.waitForResponse(r =>
+    r.request().method() === "POST" && r.url().endsWith("/api/jobs"),
+  );
+  await page.getByRole("button", { name: "Запустить", exact: true }).click();
+  const zero = await submitted;
+  expect(zero.status()).toBe(200);
+  expect(zero.request().postDataJSON().appStubPercent).toBe(0);
+  const zeroId = (await zero.json()).id;
+  const { items } = await (await page.request.get("/api/tasks?job=" + zeroId)).json();
+  const prompt = JSON.parse(items[0].input.prompt);
+  expect(prompt.appStub).toMatchObject({ enabled: false, strengthPercent: 0 });
+  expect(prompt.facts).toBeUndefined();
+  expect(prompt.app).toBeUndefined();
+  expect(items[0].input.preparation.mode).toBe("search");
+  const repeat = await (await page.request.get("/api/job-details?edit=1&job=" + zeroId)).json();
+  expect(repeat.settings.appStubPercent).toBe(0);
+  await power.press("ArrowRight");
+  await expect(power).toHaveValue("5");
+  await expect(search).toHaveCount(0);
   // The result panel reads the worker's saved preparation, including safe source links.
   await page.route("**/api/materials?**", async (route) => {
     const url = new URL(route.request().url());

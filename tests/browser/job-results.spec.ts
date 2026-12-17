@@ -236,6 +236,36 @@ test("Результаты пакета, выбор приложения, ZIP и
   await page.goto("/#application/"+apps[1].id+"/creative");
   const cards=page.locator(".gallery-list li");
   await expect(cards).toHaveCount(6);
+  const gallery = page.locator(".gallery-list");
+  const iconCards = gallery.locator('li[data-kind="icon"]');
+  const banners = gallery.locator('li[data-kind="banner"]');
+  await expect(iconCards).toHaveCount(3);
+  await expect(banners).toHaveCount(3);
+  for (const [width,height] of sizes) {
+    await page.setViewportSize({width,height});
+    await iconCards.first().evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await page.evaluate(async()=>{ await document.fonts.ready; await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); });
+    const [left,right,last] = await iconCards.evaluateAll(nodes => nodes.map(n=>n.getBoundingClientRect().toJSON()));
+    const fullWidth = await gallery.evaluate(el => el.getBoundingClientRect().width);
+    expect(left.top).toBeCloseTo(right.top);
+    expect(left.right).toBeLessThan(right.left);
+    expect(right.width).toBeCloseTo(left.width,0);
+    expect(last.width).toBeCloseTo(left.width,0);
+    expect(last.top).toBeGreaterThan(left.top);
+    expect(await banners.evaluateAll((nodes,w)=>nodes.every(n=>Math.abs(n.getBoundingClientRect().width-w)<1),fullWidth)).toBe(true);
+    expect(await gallery.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    const preview=iconCards.first().locator(".preview-open");
+    await preview.locator("img").evaluate((el:HTMLImageElement)=>el.decode());
+    const box=await preview.boundingBox();
+    expect(box!.width).toBeCloseTo(box!.height,0);
+    if(captures)await page.screenshot({path:path.join(captures,"icon-pair-"+width+".png")});
+  }
+  await page.setViewportSize({width:1440,height:900});
+  const firstIcon=iconCards.first().locator(".preview-open");
+  await firstIcon.click();
+  await expect(page.locator("dialog.lightbox img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(firstIcon).toBeFocused();
   const checks=cards.getByRole("checkbox");
   const dropped=await cards.first().locator("img").first().evaluate((el:HTMLImageElement)=>new URL(el.src).searchParams.get("id"));
   await checks.first().check();

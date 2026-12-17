@@ -41,6 +41,7 @@ import { hash } from "./auth";
 export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   permit(a, roles.operate);
   const x = taskInput.parse(raw);
+  const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
   await t`select id from organizations where id=${a.org_id} for update`;
   const [exists] =
     await t`select j.id,j.author,v.id is not null as visible from jobs j
@@ -332,7 +333,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         const objects = visual && x.objectDetails && objectMode && objectMode !== "auto"
           ? { mode: objectMode, details: x.objectDetails }
           : undefined;
-        const brandOnly = visual && !x.appStubStyle;
+        const brandOnly = visual && !stubEnabled;
         const identity = brandOnly ? displayBrand(b.name, app.name) : b.name;
         const plan = brandOnly ? brandPlan({
           name: identity,
@@ -364,9 +365,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                 enabled: false,
                 instruction: "Show any requested logo completely intact, sharply focused and unobstructed. Keep all effects behind the mark. Never blur, cover, crop, fade or fragment the wordmark.",
               } : undefined;
-        const stubPercent = Math.min(100, Math.max(20, x.appStubPercent || 70));
+        const stubPercent = x.appStubPercent;
         const appStub = visual
-          ? x.appStubStyle
+          ? stubEnabled
             ? {
                 enabled: true,
                 strengthPercent: stubPercent,
@@ -393,6 +394,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                 enabled: false,
                 instruction:
                   "Do NOT render an app placeholder or any fictional game interface. Only the brand and explicitly selected elements define the subject.",
+                strengthPercent: 0,
               }
           : undefined;
         const creativeText = visual ? {

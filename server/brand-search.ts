@@ -223,6 +223,7 @@ type Lookup = {
   key: string;
   plan: Preparation;
   allowImage: boolean;
+  indexedOnly?: boolean;
   reserveSearch: () => Promise<unknown>;
 };
 
@@ -286,6 +287,7 @@ export async function prepareBrand(
     const indexed = await indexedLogo(x, signal, io).catch(() => undefined);
     if (indexed) return indexed;
   }
+  if (x.indexedOnly) return fail("unverified");
   try {
     await x.reserveSearch();
   } catch {
@@ -384,6 +386,7 @@ export async function researchBrand(x: Lookup): Promise<Result> {
       x.plan.name,
       x.plan.model,
       x.allowImage,
+      !!x.indexedOnly,
       hash(x.key),
     ]),
   );

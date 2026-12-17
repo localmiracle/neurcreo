@@ -127,6 +127,7 @@ export const taskInput = z.object({
   refs: z.array(id).max(8).default([]),
   useBrandRefs: z.boolean().default(true),
   searchBrand: z.boolean().default(true),
+  expectedWebLogoHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   obscureBrandMark: z.boolean().default(false),
   brandMaskPercent: z.number().int().min(20).max(90).default(55),
   appStubStyle: z.boolean().default(false),

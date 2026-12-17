@@ -23,7 +23,7 @@ test("KG999 · тема приложения, прикрытие логотип�
   await post("integrations", {
     provider: "openai",
     key: "TEST-only",
-    imageModel: "fixture-image",
+    imageModel: "gpt-image-2",
     textModel: "fixture-text",
   });
   const imported = await post("import-apps", {
@@ -112,6 +112,7 @@ test("KG999 · тема приложения, прикрытие логотип�
     const brief = JSON.parse(input.prompt);
     expect(brief.brand).toBe("KG999");
     expect(brief.brandStrength).toBe(100);
+    expect(input.imageQuality).toBe("high");
     expect(brief.appStub.enabled).toBe(game);
     expect(brief.brandMasking.enabled).toBe(cover);
     if (!game) {

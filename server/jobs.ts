@@ -24,6 +24,7 @@ import {
   capabilities,
   connection,
   generate,
+  imageQuality,
   analyzeLanguage,
   VendorError,
   type RequestData,
@@ -38,10 +39,51 @@ import {
 } from "./mockup";
 import { saveMaterial, report, bumpBrand } from "./materials";
 import { hash } from "./auth";
+type VisualReference = {
+  id: string;
+  role: string;
+  priority?: number;
+  rights?: string;
+};
+function referenceGuide(
+  refs: VisualReference[],
+  source?: string,
+  webLogo = false,
+) {
+  const roles: (VisualReference & { source: string; use: string })[] = refs.map(
+    ({ id, role, priority, rights }) => ({
+      id,
+      role,
+      priority,
+      rights,
+      source: id === source ? "original" : "library",
+      use:
+        id === source
+          ? "Base image to edit. Respect its layout and the supplied mask."
+          : role === "logo"
+            ? "Brand master. Reproduce the complete artwork, custom glyph shapes, spacing, proportions and colors as a single unit. Do not retype it or imitate it with a different font."
+            : "Supporting style reference only. Ignore unrelated subjects, labels, logos and interface elements.",
+    }),
+  );
+  if (webLogo)
+    roles.splice(source ? 1 : 0, 0, {
+      id: "brand-reference",
+      role: "logo",
+      source: "web",
+      use: "Reproduce the supplied logo intact as a single unit. Preserve the precise letterforms, colors, embedded details, outlines and relative sizes. Do not typeset a replacement. Integrate the scene around it.",
+    });
+  return roles.map((role, i) => ({ image: i + 1, ...role }));
+}
+
 export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   permit(a, roles.operate);
   const x = taskInput.parse(raw);
   const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
+  if (x.expectedWebLogoHash) check(
+    x.searchBrand && !stubEnabled && !x.source && x.elements["Логотип"] !== "excluded" &&
+    x.apps.length===1 && x.types.every(kind=>kind==="icon" || kind==="banner"),
+    422, "Для закреплённого логотипа выберите одно приложение и включите поиск без заглушки.",
+  );
   await t`select id from organizations where id=${a.org_id} for update`;
   const [exists] =
     await t`select j.id,j.author,v.id is not null as visible from jobs j
@@ -202,6 +244,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           kind: "mockup",
           provider: x.provider,
           model: cap.imageModel,
+          imageQuality: imageQuality(x.provider, cap.imageModel),
           textModel: cap.textModel,
           panels,
           note: x.prompt,
@@ -250,6 +293,8 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         );
       if (visualCheck)
         check(source?.payload.key, 422, "Выберите версию креатива");
+      const isLogo = (r: (typeof selected)[number]) =>
+        r.kind === "logo" || /^(logo|логотип)$/i.test(String(r.payload.role || "").trim());
       const refRows = visualCheck
         ? [source!]
         : analysis
@@ -257,9 +302,14 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             ? [source]
             : selected.slice(0, 1)
           : visual
-            ? [...(source ? [source] : []), ...selected].filter(
-                (v, i, arr) => arr.findIndex((r) => r.id === v.id) === i,
-              )
+            ? [
+                ...(source ? [source] : []),
+                ...selected
+                  .filter((r, i, all) => r.id !== source?.id &&
+                    all.findIndex((other) => other.id === r.id) === i &&
+                    (x.elements["Логотип"] !== "excluded" || !isLogo(r)))
+                  .sort((a,b) => Number(isLogo(b)) - Number(isLogo(a))),
+              ]
             : [];
       if (analysis)
         check(
@@ -289,7 +339,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         id: r.id,
         key: r.payload.key,
         mime: r.payload.mime,
-        role: r.kind === "logo" ? "logo" : r.payload.role || r.kind,
+        role: isLogo(r) ? "logo" : r.payload.role || r.kind,
         priority: r.payload.priority,
         rights: r.payload.rights,
       }));
@@ -342,6 +392,13 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           search: x.searchBrand,
           model: search?.textModel,
         }) : undefined;
+        // A saved logo may complement style samples without authorizing another paid search.
+        const canAddLogo = brandOnly && !source && cap.imageInput && x.searchBrand &&
+          x.elements["Логотип"] !== "excluded" && !refs.some(r => r.role === "logo") &&
+          (!refs.length || cap.multi);
+        if (x.expectedWebLogoHash) check(canAddLogo,422,"Выбранный набор не позволяет передать закреплённый логотип.");
+        const addIndexedLogo = canAddLogo && (x.expectedWebLogoHash ||
+          (x.useBrandRefs && (plan?.mode === "library" || plan?.mode === "profile")));
         const maskPercent = Math.min(90, Math.max(20, x.brandMaskPercent || 55));
         const brandMasking =
           visual && x.obscureBrandMark
@@ -428,12 +485,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             tone: b.profile.tone, excluded: b.profile.excluded,
           } : b.profile,
           previous: previous?.payload,
-          referenceRoles: refs.map((r) => ({
-            id: r.id,
-            role: r.role,
-            priority: r.priority,
-            rights: r.rights,
-          })),
+          referenceRoles: referenceGuide(refs, x.source),
           field: x.field,
           sourceListing:
             source?.kind === "metadata" ? source.payload : undefined,
@@ -463,7 +515,11 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             brandDirection: plan ? direction(plan,kind,i,x.strength,x.elements,x.obscureBrandMark) : undefined,
           });
           const [created] =
-            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt:taskPrompt, refs, preparation:plan, variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 3 : visual ? 2 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt:taskPrompt, refs, preparation:plan,
+            imageQuality:visual ? imageQuality(x.provider,model) : undefined,
+            expectedWebLogoHash:x.expectedWebLogoHash,
+            addIndexedLogo:addIndexedLogo ? true : undefined,
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text || visual ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -661,33 +717,44 @@ export async function processOne() {
       usage = { text: copy.usage, images: [backdrop.usage, ...(isConcept ? screens.map((s: { usage: unknown }) => s.usage) : [])] };
     } else if (kind !== "quality") {
       check(key, 409, "Ключ провайдера отсутствует");
-      reservation = await reserve(a.org_id, task.id, input.reserveUSD);
       let webLogo: Buffer | undefined;
       const preparation = input.preparation as Preparation | undefined;
-      if (preparation?.mode === "search") {
+      const expected = input.expectedWebLogoHash || input.webLogoHash;
+      // The persisted brief contains the hash, never the PNG. Restore the exact
+      // reference after e.g. a provider 429 instead of silently generating without it.
+      if (preparation && (preparation.mode === "search" || expected ||
+        (input.addIndexedLogo && process.env.BRAND_IMAGE_INDEX_FILE))) {
         const lookup = input.provider === "openai" ? providerConnection :
           await db.begin(t => connection(t,a.org_id,"openai"));
         const brief = JSON.parse(input.prompt);
-        const found = lookup.key && lookup.config.textModel === preparation.model
+        const indexedOnly = !!(input.addIndexedLogo || preparation.indexed);
+        const allowImage = providerConnection.config.imageInput &&
+          (!input.refs.length || providerConnection.config.multi) &&
+          brief.elements["Логотип"] !== "excluded";
+        const found = lookup.key && (indexedOnly || lookup.config.textModel === preparation.model)
           ? await researchBrand({
               org:a.org_id, brandId:input.brandId, version:input.brandVersion, key:lookup.key,
-              plan:preparation, allowImage:providerConnection.config.imageInput && brief.elements["Логотип"] !== "excluded",
+              plan:preparation, allowImage, indexedOnly,
               reserveSearch:()=>reserve(a.org_id,task.id,lookup.config.reserveUSD),
             })
           : {plan:{mode:"fallback",name:preparation.name,reason:"unavailable"} as Preparation};
         webLogo = found.logo;
-        input.preparation = found.plan;
-        if (webLogo) input.webLogoHash = hash(webLogo);
-        input.searchUsage = found.usage;
-        brief.brandDirection = direction(found.plan,kind,input.variant,brief.brandStrength,
-          brief.elements,brief.brandMasking?.enabled === true,found.identity);
-        if (webLogo) brief.referenceRoles = [{role:"logo",source:"web"}];
-        input.prompt = JSON.stringify(brief);
-        // Persist the actual generation brief even if the image call fails. Never persist image bytes or credentials.
+        check(!expected || (webLogo && hash(webLogo) === expected), 409,
+          "Не удалось восстановить исходный логотип. Проверьте файл и повторите задание.");
+        if (webLogo || !indexedOnly) {
+          input.preparation = found.plan;
+          if (webLogo) input.webLogoHash = hash(webLogo);
+          if (found.usage) input.searchUsage = found.usage;
+          brief.brandDirection = direction(found.plan,kind,input.variant,brief.brandStrength,
+            brief.elements,brief.brandMasking?.enabled === true,found.identity);
+          brief.referenceRoles = referenceGuide(input.refs, input.source, !!webLogo);
+          input.prompt = JSON.stringify(brief);
+        }
         const active = await db`update tasks set input=${json(input)}
           where id=${task.id} and status='running' and lease=${lease} returning id`;
         if (!active.length) return true;
       }
+      reservation = await reserve(a.org_id, task.id, input.reserveUSD);
       const output = await generate({...input,webLogo} as RequestData, key);
       usage = output.usage;
       payload = output.image
@@ -702,6 +769,8 @@ export async function processOne() {
             refs: input.refs.map((r: { id: string }) => r.id),
             source: "ai",
             preparation: input.preparation,
+            imageQuality: input.imageQuality,
+            webLogoHash: input.webLogoHash,
           }
         : output.data || {};
     }

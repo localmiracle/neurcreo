@@ -234,3 +234,53 @@ test("Логотип принимается только из результат
     globalThis.fetch = orig;
   }
 });
+
+test("TEST · GPT Image 2 отправляет high для генерации и редактирования без input_fidelity", async () => {
+  const { generate } = await import("../server/providers");
+  const original = globalThis.fetch;
+  try {
+    for (const [kind, width, height, size] of [
+      ["icon", 512, 512, "1024x1024"],
+      ["banner", 1024, 500, "1536x752"],
+      ["mockup-background", 1728, 1024, "1728x1024"],
+      ["mockup-concept", 864, 1536, "864x1536"],
+    ] as const) {
+      for (const edit of [false, true]) {
+        globalThis.fetch = async (url, init) => {
+          assert.equal(
+            String(url),
+            "https://api.openai.com/v1/images/" +
+              (edit ? "edits" : "generations"),
+          );
+          const body = init?.body;
+          assert.equal(body instanceof FormData, edit);
+          const data =
+            body instanceof FormData
+              ? Object.fromEntries(body)
+              : JSON.parse(String(body));
+          assert.equal(data.quality, "high");
+          assert.equal(data.size, size);
+          assert.equal(data.input_fidelity, undefined);
+          if (edit) assert.equal(await data["image[]"].text(), "TEST-logo");
+          return Response.json({ data: [{ b64_json: "VEVTVA==" }] });
+        };
+        await generate(
+          {
+            kind,
+            width,
+            height,
+            prompt: "TEST",
+            locale: "",
+            provider: "openai",
+            refs: [],
+            model: edit ? "gpt-image-2-2026-04-21" : "gpt-image-2",
+            webLogo: edit ? Buffer.from("TEST-logo") : undefined,
+          },
+          "TEST-only",
+        );
+      }
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});

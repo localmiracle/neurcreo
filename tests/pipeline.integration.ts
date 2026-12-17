@@ -1221,7 +1221,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.mode,"web");
       assert.equal(row.payload.preparation.mode,"web");
-      assert.equal(row.input.promptVersion,2);
+      assert.equal(row.input.promptVersion,3);
       assert.equal(JSON.parse(row.input.prompt).brandMasking.enabled,false);
     }
     for(const p of imagePrompts){
@@ -1280,4 +1280,116 @@ test("Ошибка провайдера объясняет поле и не ра
       return true;
     });
   } finally {globalThis.fetch=original;}
+});
+
+test("TEST · порядок файлов совпадает с брифом, подмена и потеря логотипа останавливают вызов", async () => {
+  const orig = globalThis.fetch;
+  const { generate } = await import("../server/providers");
+  const brand = await go("brands", { name: "TEST Mark", profile: {} });
+  const app = await go("applications", {
+    brand_id: brand.id,
+    name: "TEST Mark",
+    package: "test.logo.high",
+    facts: "TEST",
+    locales: ["ru-RU"],
+  });
+  await go("integrations", {
+    provider: "openai",
+    key: "TEST-only",
+    imageModel: "gpt-image-2",
+    textModel: "fixture-text",
+    multi: true,
+  });
+  async function asset(kind: string, image: Buffer) {
+    const form = new FormData();
+    form.set("brand_id", brand.id);
+    form.set("kind", kind);
+    form.set("name", "TEST " + kind);
+    form.set(
+      "file",
+      new Blob([new Uint8Array(image)], { type: "image/png" }),
+      "TEST.png",
+    );
+    return db.begin((t) => upload(t, actor, form));
+  }
+  const style = await asset("banner", mockupShot);
+  const mark = await asset("logo", png);
+  const submit = async (extra: Record<string, unknown>) => {
+    const j = await go("jobs", params(["icon"], { apps: [app.id], ...extra }));
+    await db`update tasks set created_at='1970-01-01'::timestamptz where job_id=${j.id}`;
+    return j.id;
+  };
+  const fromJob = async (id: string) =>
+    (await db`select * from tasks where job_id=${id}`)[0];
+  const sent: FormData[] = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.openai.com/v1/images/edits");
+      assert.ok(init?.body instanceof FormData);
+      sent.push(init.body);
+      return orig(url, init);
+    };
+    const j = await submit({ refs: [style.id, mark.id, style.id] });
+    await processOne();
+    const t = await fromJob(j);
+    assert.equal(t.status, "completed");
+    assert.equal(t.input.imageQuality, "high");
+    assert.equal(sent[0].get("quality"), "high");
+    const roles = JSON.parse(t.input.prompt).referenceRoles;
+    assert.deepEqual(
+      roles.map((x: { image: number; id: string }) => [x.image, x.id]),
+      [
+        [1, mark.id],
+        [2, style.id],
+      ],
+    );
+    const files = sent[0].getAll("image[]") as File[];
+    assert.equal(files.length, 2);
+    assert.deepEqual(Buffer.from(await files[0].arrayBuffer()), png);
+    assert.deepEqual(Buffer.from(await files[1].arrayBuffer()), mockupShot);
+    const original = await submit({ refs: [mark.id], source: style.id });
+    const source = (await fromJob(original)).input;
+    assert.equal(
+      JSON.parse(source.prompt).referenceRoles[0].source,
+      "original",
+    );
+    assert.equal(source.refs[0].id, style.id);
+    await db`update tasks set status='cancelled' where job_id=${original}`;
+    await generate(
+      {
+        ...source,
+        webLogo: Buffer.from("TEST-web"),
+        refs: source.refs.slice(0, 1),
+      },
+      "TEST-only",
+    );
+    const mixed = sent[1].getAll("image[]") as File[];
+    assert.equal(mixed.length, 2);
+    assert.equal(await mixed[1].text(), "TEST-web");
+    assert.deepEqual(Buffer.from(await mixed[0].arrayBuffer()), mockupShot);
+    const denied = await submit({
+      refs: [style.id, mark.id],
+      elements: { Логотип: "excluded" },
+    });
+    assert.deepEqual(
+      (await fromJob(denied)).input.refs.map((r: { id: string }) => r.id),
+      [style.id],
+    );
+    await db`update tasks set status='cancelled' where job_id=${denied}`;
+    const pinned = await submit({
+      useBrandRefs: false,
+      expectedWebLogoHash: "1".repeat(64),
+    });
+    await processOne();
+    const failed = await fromJob(pinned);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.error, /исходный логотип/);
+    await db`update tasks set status='queued',available_at=now(),input=(input-'expectedWebLogoHash'-'addIndexedLogo') ||
+      '{"preparation":{"mode":"web","indexed":true,"name":"TEST Mark","logo":true},"webLogoHash":"TEST-missing"}'::jsonb where job_id=${pinned}`;
+    await processOne();
+    assert.equal((await fromJob(pinned)).status, "failed");
+    assert.equal(sent.length, 2);
+  } finally {
+    globalThis.fetch = orig;
+  }
 });

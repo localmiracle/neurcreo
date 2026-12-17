@@ -1,0 +1,80 @@
+"use client";
+import { useId } from "react";
+import { tr } from "@/lib/i18n";
+import type { Preparation } from "@/server/brand-direction";
+
+export function BrandSearch({
+  enabled,
+  change,
+  available,
+  busy,
+}: {
+  enabled: boolean;
+  change: (enabled: boolean) => void;
+  available: boolean;
+  busy: boolean;
+}) {
+  const hint = useId();
+  return (
+    <div className="brand-note">
+      <label className="check">
+        <input
+          type="checkbox"
+          name="searchBrand"
+          checked={available && enabled}
+          disabled={!available || busy}
+          aria-describedby={hint}
+          onChange={(event) => change(event.currentTarget.checked)}
+        />
+        {tr("Искать бренд в интернете")}
+      </label>
+      <span className="muted" id={hint}>
+        {!available
+          ? tr("Для поиска подключите текстовую модель OpenAI.")
+          : enabled
+            ? tr(
+                "Без образцов и стиля ищем по названию через OpenAI. Поиск платный.",
+              )
+            : null}{" "}
+        {tr("Запасной вариант — стиль казино.")}
+      </span>
+    </div>
+  );
+}
+
+const reasons = {
+  disabled: "Поиск выключен",
+  unavailable: "Поиск недоступен",
+  timeout: "Истекло время поиска",
+  unverified: "Стиль не подтверждён",
+  budget: "Недостаточно бюджета для поиска",
+  invalid: "Уточните название бренда",
+};
+
+export function BrandOrigin({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return null;
+  const { mode, sources, reason, logo } = value as Preparation;
+  const label = {
+    library: "Референсы из библиотеки",
+    profile: "Стиль из профиля бренда",
+    search: "Подготовка бренда",
+    web: logo ? "Логотип и стиль из поиска" : "Стиль из поиска",
+    fallback: "Дизайн казино по названию",
+  }[mode];
+  if (!label) return null;
+  return (
+    <div className="brand-note">
+      <strong>{tr(label)}</strong>
+      {reason && <span className="muted">{tr(reasons[reason])}</span>}
+      {sources?.map((href, index) => {
+        if (!URL.canParse(href) || new URL(href).protocol !== "https:")
+          return null;
+        return (
+          <a key={href} href={href} target="_blank" rel="noopener noreferrer">
+            {tr("Источник")} {index + 1} · {new URL(href).hostname}
+          </a>
+        );
+      })}
+    </div>
+  );
+}

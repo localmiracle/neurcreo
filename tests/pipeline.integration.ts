@@ -1178,6 +1178,66 @@ test("Скрытие креативов и смена бренда сохран�
   assert.ok(archived[0].deleted_at);
 });
 
+test("KG999 · сначала поиск, затем иконка и баннер без рыбалки и маски во всех режимах запуска", async () => {
+  const savedFetch=globalThis.fetch;
+  const events:string[]=[];
+  const imagePrompts:string[]=[];
+  const request = {name:"KG999 Splash Tackle",brand:"KG999",package:"test.kg999.app",facts:"Рыбалка, авиабилеты, удочки и река"};
+  try {
+    globalThis.fetch=async (url,init)=>{
+      if(String(url).endsWith("/responses")){
+        events.push("search");
+        const data=JSON.parse(String(init?.body));
+        assert.deepEqual(JSON.parse(data.input),{brand:"KG999"});
+        assert.doesNotMatch(String(init?.body),/авиабилеты|Splash Tackle|test.kg999.app|удочки/);
+        return Response.json({status:"completed",output:[
+          {type:"web_search_call",status:"completed",action:{sources:[{url:"https://kg999.example/"}]}},
+          {type:"message", content:[{text:JSON.stringify({name:"KG999",match:"exact",category:"casino",colors:["#FA8A10"],lettering:["bold"],symbol:"chip"})}]},
+        ],usage:{input_tokens:100,output_tokens:20}});
+      }
+      if(String(url).endsWith("/images/generations")){
+        events.push("image");
+        imagePrompts.push(JSON.parse(String(init?.body)).prompt);
+      }
+      return savedFetch(url,init);
+    };
+    const {job}=await go("import-apps",{input:JSON.stringify([request]),generation:{
+      provider:"openai",requestKey:randomUUID(),types:["banner","icon"],
+    }}) as unknown as {job:{id:string}};
+    await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${job.id}`;
+    await Promise.all([processOne(),processOne()]);
+    assert.deepEqual(events,["search","image","image"]);
+    const rows=await db`select k.status,k.app_id,k.input,m.payload from tasks k join materials m on k.result_id=m.id where job_id=${job.id}`;
+    assert.equal(rows.length,2);
+    for(const row of rows){
+      assert.equal(row.status,"completed");
+      assert.equal(row.input.preparation.mode,"web");
+      assert.equal(row.payload.preparation.mode,"web");
+      assert.equal(row.input.promptVersion,2);
+      assert.equal(JSON.parse(row.input.prompt).brandMasking.enabled,false);
+    }
+    for(const p of imagePrompts){
+      assert.match(p,/KG999/);
+      assert.match(p,/#FA8A10/);
+      assert.doesNotMatch(p,/Splash Tackle|авиабилеты|рыбалка|удочки|smoke|plasma|dense|fictional game title|test.kg999.app/i);
+    }
+    const single=await go("jobs",params(["icon"],{apps:[rows[0].app_id],strength:100,locales:["en-US"],
+      elements:{"Логотип":"required","Фон":"excluded"},searchBrand:false}));
+    await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${single.id}`;
+    await processOne();
+    const [task]=await db`select * from tasks where job_id=${single.id}`;
+    assert.equal(task.status,"completed");
+    assert.equal(task.input.preparation.reason,"disabled");
+    const fallback=imagePrompts.at(-1)!;
+    assert.match(fallback,/75%/);
+    assert.match(fallback,/casino/i);
+    assert.match(fallback,/unobstructed/);
+    assert.doesNotMatch(fallback,/авиабилеты|рыбалка|smoke|plasma|Splash Tackle/i);
+    const [app]=await db`select facts from applications where id=${rows[0].app_id}`;
+    assert.equal(app.facts,request.facts);
+  } finally {globalThis.fetch=savedFetch;}
+});
+
 test("Пакет из 40 приложений и 200 задач не смешивает локали при восстановлении", async () => {
   const { scoped } = await import("../server/db");
   await db`update organizations set daily_tasks=1000 where id=${actor.org_id}`;

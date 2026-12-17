@@ -1,3 +1,5 @@
+import { brandPlan, direction, displayBrand, type Preparation } from "./brand-direction";
+import { researchBrand } from "./brand-search";
 import { ageNote, isTemporaryPackage, packageCount, withoutNotice, withNotice } from "../lib/listing-options";
 import { listingGuidance } from "../lib/aso-guidance";
 import { embed } from "./embeddings";
@@ -52,6 +54,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   const [used] =
     await t`select count(*)::int as n from tasks join jobs j on j.id=job_id where j.org_id=${a.org_id} and tasks.created_at>=date_trunc('day',now())`;
   const available = await capabilities(t, a);
+  const search = available.find(p => p.provider === "openai" && p.text);
   const cap = available.find((p) => p.provider === x.provider)!;
   const [job] =
     await t`insert into jobs(org_id,author,request_key,name) values(${a.org_id},${a.id},${x.requestKey},${x.types.join(" + ")}) returning id`;
@@ -76,12 +79,19 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
     }
     const docs =
       await t`select id,version,title,category,source,left(body,2500) body from visible_knowledge where org_id=${a.org_id} and enabled and (brand_id is null or brand_id=${b.id}) and category not in ('Гипотеза','Наблюдение') order by brand_id nulls last,title limit 5`;
-    const autoRefs = !useAuto ? [] :
-      await t`select * from (select distinct on(series) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and kind='reference' order by series,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`;
-    const autoBrandAssets = useAuto && !autoRefs.length
-      ? await t`select * from (select distinct on(kind) * from visible_materials where org_id=${a.org_id} and brand_id=${b.id} and app_id is null and kind in ('icon','banner','logo') order by kind,version desc) x where coalesce((payload->>'enabled')::boolean,true) order by case kind when 'icon' then 0 when 'logo' then 1 else 2 end, coalesce((payload->>'priority')::int,0) desc,created_at desc limit 4`
-      : [];
-    const auto = autoRefs.length ? autoRefs : autoBrandAssets;
+    // A real brand mark takes priority over decorative references. Only consider
+    // the latest revision of each series, so a disabled revision stays disabled.
+    const auto = !useAuto || !cap.imageInput || (!cap.multi && x.source) ? [] :
+      await t`select * from (select distinct on(series) * from visible_materials
+        where org_id=${a.org_id} and brand_id=${b.id}
+          and ((app_id is null and kind in ('reference','icon','banner','logo'))
+            or (app_id=${app.id} and kind='reference'))
+        order by series,version desc) r
+        where coalesce((payload->>'enabled')::boolean,true)
+        order by case when kind='logo' or lower(payload->>'role') in ('logo','логотип') then 0
+                      when kind='reference' then 1 when kind='icon' then 2 else 3 end,
+                 coalesce((payload->>'priority')::int,0) desc,created_at desc,id
+        limit ${cap.multi ? 4 : 1}`;
     const selected = needsImages && x.refs.length
       ? await Promise.all(x.refs.map((id) => material(t, a, id)))
       : x.useBrandRefs
@@ -278,7 +288,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         id: r.id,
         key: r.payload.key,
         mime: r.payload.mime,
-        role: r.payload.role,
+        role: r.kind === "logo" ? "logo" : r.payload.role || r.kind,
         priority: r.payload.priority,
         rights: r.payload.rights,
       }));
@@ -322,6 +332,15 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
         const objects = visual && x.objectDetails && objectMode && objectMode !== "auto"
           ? { mode: objectMode, details: x.objectDetails }
           : undefined;
+        const brandOnly = visual && !x.appStubStyle;
+        const identity = brandOnly ? displayBrand(b.name, app.name) : b.name;
+        const plan = brandOnly ? brandPlan({
+          name: identity,
+          hasReferences: refs.length > 0,
+          hasStyle: !!(b.profile.style?.trim() || b.profile.colors?.trim()),
+          search: x.searchBrand,
+          model: search?.textModel,
+        }) : undefined;
         const maskPercent = Math.min(90, Math.max(20, x.brandMaskPercent || 55));
         const brandMasking =
           visual && x.obscureBrandMark
@@ -341,7 +360,10 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                   maskPercent +
                   " percent of the mark area—not much less and not a full wipe. This applies to the main logo AND any secondary logos on clothing, jerseys, shirts, caps, balls, stadium boards, banners or props—no clean unmodified trademark print on apparel. Break clean edges of every lockup. Do not leave a crisp brand mark anywhere in the image. Do not invent a substitute mark. Prefer the supplied brand reference for the real logo shape.",
               }
-            : undefined;
+            : visual ? {
+                enabled: false,
+                instruction: "Show any requested logo completely intact, sharply focused and unobstructed. Keep all effects behind the mark. Never blur, cover, crop, fade or fragment the wordmark.",
+              } : undefined;
         const stubPercent = Math.min(100, Math.max(20, x.appStubPercent || 70));
         const appStub = visual
           ? x.appStubStyle
@@ -370,25 +392,15 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             : {
                 enabled: false,
                 instruction:
-                  "Do NOT render a casual-game store stub. Forbidden unless the user guidance explicitly asks for them: fictional game title cards, match-3 or gear puzzle boards, LEVEL/MOVES counters, HINT/HAMMER/shop buttons, coin wallets, progress bars, gauges, or other fake mobile-game HUD chrome. Deliver a normal store creative for the brand and scene only.",
+                  "Do NOT render an app placeholder or any fictional game interface. Only the brand and explicitly selected elements define the subject.",
               }
           : undefined;
-        const creativeText =
-          visual
-            ? x.creativeTextLocale === "none"
-              ? {
-                  locale: "none",
-                  instruction:
-                    "Do not render readable marketing slogans, HUD labels or UI words. Prefer icons, numbers and abstract shapes only. Brand wordmarks follow brandMasking rules if enabled.",
-                }
-              : {
-                  locale: x.creativeTextLocale,
-                  instruction:
-                    "All readable text painted in the image—slogans, game title, HUD labels, buttons, scoreboards—must be written in locale " +
-                    x.creativeTextLocale +
-                    " only. Do not mix other languages. Keep brand names as proper nouns.",
-                }
-            : undefined;
+        const creativeText = visual ? {
+          locale: x.creativeTextLocale,
+          instruction: x.creativeTextLocale === "none"
+            ? "Do not render readable marketing copy or UI words. Retain the brand mark unless explicitly excluded."
+            : "Use " + x.creativeTextLocale + " for any requested copy. Preserve the exact spelling and script of brand names. No extra copy unless requested.",
+        } : undefined;
         const writesFull = text && (x.field === "all" || x.field === "full");
         const disclaimer = writesFull && x.addDisclaimer ? x.disclaimerText || ageNote(loc) : "";
         const description = writesFull ? {
@@ -396,20 +408,23 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           minOccurrences: isTemporaryPackage(app.package) ? 0 : 2,
           maxBodyLength: 4000 - (disclaimer ? Array.from(disclaimer).length + 2 : 0),
         } : undefined;
-        const prompt = JSON.stringify({
+        const prompt = {
           task: kind,
           listingGuidance: text ? listingGuidance : undefined,
           userIntents: text ? [...new Set([b.profile.intents, x.userIntents]
             .filter(Boolean).map(goal => goal.trim()).filter(Boolean))] : undefined,
           description,
-          keywords,
+          keywords: brandOnly ? undefined : keywords,
           locale: loc,
-          app: app.name,
-          facts: app.facts,
-          applicationGuidance: visual ? app.creative_notes : app.semantic_notes,
-          markets: app.markets || b.profile.markets,
-          brand: b.name,
-          profile: b.profile,
+          app: brandOnly ? undefined : app.name,
+          facts: brandOnly ? undefined : app.facts,
+          applicationGuidance: brandOnly ? undefined : visual ? app.creative_notes : app.semantic_notes,
+          markets: brandOnly ? undefined : app.markets || b.profile.markets,
+          brand: identity,
+          profile: brandOnly ? {
+            style: b.profile.style, colors: b.profile.colors, rules: b.profile.rules,
+            tone: b.profile.tone, excluded: b.profile.excluded,
+          } : b.profile,
           previous: previous?.payload,
           referenceRoles: refs.map((r) => ({
             id: r.id,
@@ -429,8 +444,8 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           objects,
           exportSize: [width, height],
           frame: visual ? frameInstruction(kind, width, height) : undefined,
-          knowledge: docs,
-        });
+          knowledge: brandOnly ? undefined : docs,
+        };
         for (
           let i = 0;
           i < (local ? Math.max(1, inputs.length) : analysis ? 1 : x.count);
@@ -441,8 +456,12 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             422,
             "Превышен лимит заданий рабочего пространства",
           );
+          const taskPrompt = JSON.stringify({
+            ...prompt,
+            brandDirection: plan ? direction(plan,kind,i,x.strength,x.elements,x.obscureBrandMark) : undefined,
+          });
           const [created] =
-            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt, refs, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            await t`insert into tasks(job_id,app_id,kind,depends_on,input) values(${job.id},${appId},${kind},${local ? inputs[i] || null : null},${json({ kind, model, provider: kind === "nlp" ? "nlp" : x.provider, locale: loc, width, height, prompt:taskPrompt, refs, preparation:plan, variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: text ? 3 : visual ? 2 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -499,9 +518,10 @@ export async function processOne() {
         await db`select result_id from tasks where id=${task.depends_on}`;
       input.materialId = p.result_id;
     }
-    const { key } = await db.begin((t) =>
+    const providerConnection = await db.begin((t) =>
       connection(t, a.org_id, input.provider as Provider),
     );
+    const { key } = providerConnection;
     let vector: number[] | null = null;
     let payload: Record<string, unknown> = {},
       pieces: { title: string; payload: Record<string, unknown> }[] | null =
@@ -640,7 +660,33 @@ export async function processOne() {
     } else if (kind !== "quality") {
       check(key, 409, "Ключ провайдера отсутствует");
       reservation = await reserve(a.org_id, task.id, input.reserveUSD);
-      const output = await generate(input as RequestData, key);
+      let webLogo: Buffer | undefined;
+      const preparation = input.preparation as Preparation | undefined;
+      if (preparation?.mode === "search") {
+        const lookup = input.provider === "openai" ? providerConnection :
+          await db.begin(t => connection(t,a.org_id,"openai"));
+        const brief = JSON.parse(input.prompt);
+        const found = lookup.key && lookup.config.textModel === preparation.model
+          ? await researchBrand({
+              org:a.org_id, brandId:input.brandId, version:input.brandVersion, key:lookup.key,
+              plan:preparation, allowImage:providerConnection.config.imageInput && brief.elements["Логотип"] !== "excluded",
+              reserveSearch:()=>reserve(a.org_id,task.id,lookup.config.reserveUSD),
+            })
+          : {plan:{mode:"fallback",name:preparation.name,reason:"unavailable"} as Preparation};
+        webLogo = found.logo;
+        input.preparation = found.plan;
+        if (webLogo) input.webLogoHash = hash(webLogo);
+        input.searchUsage = found.usage;
+        brief.brandDirection = direction(found.plan,kind,input.variant,brief.brandStrength,
+          brief.elements,brief.brandMasking?.enabled === true,found.identity);
+        if (webLogo) brief.referenceRoles = [{role:"logo",source:"web"}];
+        input.prompt = JSON.stringify(brief);
+        // Persist the actual generation brief even if the image call fails. Never persist image bytes or credentials.
+        const active = await db`update tasks set input=${json(input)}
+          where id=${task.id} and status='running' and lease=${lease} returning id`;
+        if (!active.length) return true;
+      }
+      const output = await generate({...input,webLogo} as RequestData, key);
       usage = output.usage;
       payload = output.image
         ? {
@@ -653,6 +699,7 @@ export async function processOne() {
             )),
             refs: input.refs.map((r: { id: string }) => r.id),
             source: "ai",
+            preparation: input.preparation,
           }
         : output.data || {};
     }

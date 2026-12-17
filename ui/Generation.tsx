@@ -1,4 +1,5 @@
 "use client";
+import { BrandSearch } from "./BrandPreparation";
 import { useRef, useState, type FormEvent } from "react";
 import { Play, SlidersHorizontal, Save, Layers3, Upload, ChevronUp, ChevronDown } from "lucide-react";
 import {
@@ -121,6 +122,7 @@ export default function Generation({
       (initial?.screens as string[]) ||
         (source?.kind === "screenshot" && source.payload.source === "upload" ? [source.id] : []),
     ),
+    [searchBrand, setSearchBrand] = useState(initial?.searchBrand !== false),
     [auto, setAuto] = useState(initial?.useBrandRefs !== false),
     [obscureBrand, setObscureBrand] = useState(!!initial?.obscureBrandMark),
     [brandMaskPercent, setBrandMaskPercent] = useState(
@@ -335,6 +337,7 @@ export default function Generation({
         strength,
         refs: aiVisual || types.includes("reference-analysis") ? refids : [],
         screens: mockup ? orderedScreens : [],
+        searchBrand,
         useBrandRefs: mockup && !aiVisual ? false : auto,
         obscureBrandMark: aiVisual ? obscureBrand : false,
         brandMaskPercent: aiVisual && obscureBrand ? brandMaskPercent : 55,
@@ -742,8 +745,7 @@ export default function Generation({
               </select>
             </Field>
             <p className="muted">
-              Слоганы, HUD и кнопки на изображении будут на выбранном языке.
-              Название бренда оставляем как имя собственное.
+              Название бренда сохраняет исходное написание.
             </p>
             <label className="check">
               <input
@@ -753,6 +755,10 @@ export default function Generation({
               />{" "}
               Подбирать активные референсы бренда
             </label>
+            {!appStubStyle && !source && !refids.length && (
+              <BrandSearch enabled={searchBrand} change={setSearchBrand}
+                available={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} busy={busy} />
+            )}
             <label className="check">
               <input
                 type="checkbox"
@@ -821,8 +827,8 @@ export default function Generation({
               </>
             ) : (
               <p className="muted">
-                Без этой галочки ИИ не должен добавлять пазл, LEVEL/HINT и другой
-                fake HUD заглушки — только обычный крео бренда.
+                Тему приложения пропускаем.
+                {!obscureBrand && " Логотип оставляем открытым."}
               </p>
             )}
             {references.length && ids.length === 1 ? (

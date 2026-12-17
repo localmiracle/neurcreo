@@ -2445,3 +2445,14 @@ details.listing-preview:not([open]) summary {
   .gallery-toolbar:has(.gallery-remove) { flex-wrap: wrap; grid-template-columns: minmax(0,1fr); }
   .gallery-toolbar .actions { justify-content: flex-start; }
 }
+
+.brand-note {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.brand-note .check { min-height: 24px; }
+.brand-note a { text-decoration: underline; text-underline-offset: 3px; }

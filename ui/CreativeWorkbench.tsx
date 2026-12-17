@@ -1,4 +1,5 @@
 "use client";
+import { BrandOrigin } from "./BrandPreparation";
 import { useState, useEffect } from "react";
 import { Layers3, ArrowUpRight, Download, Trash2 } from "lucide-react";
 import {
@@ -280,6 +281,7 @@ export default function CreativeWorkbench({
           <div className="form-body">
             <b>{current.name}</b>
             <Badge value={current.status} />
+            <BrandOrigin value={current.payload.preparation} />
             <dl className="property-list">
               <dt>Материал</dt>
               <dd>{label(current.kind)}</dd>

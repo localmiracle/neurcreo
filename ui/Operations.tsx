@@ -1,4 +1,5 @@
 "use client";
+import { BrandOrigin } from "./BrandPreparation";
 import MemberAccess from "./MemberAccess";
 import { useState, useEffect, type FormEvent } from "react";
 import { FileDown, KeyRound, Play, Plus, RotateCcw, Images } from "lucide-react";
@@ -285,6 +286,7 @@ export function Automation({ ctx }: { ctx: Context }) {
                   <small>
                     Попыток {t.attempts} · {date(t.created_at)}
                   </small>
+                  <BrandOrigin value={t.input.preparation} />
                   {t.has_preview && t.result_id && (
                     <button
                       type="button"

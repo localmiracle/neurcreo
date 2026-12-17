@@ -53,6 +53,9 @@ test("Описания и баннеры для всей партии запус
   await languages.selectOption("es-419");
   for (const name of ["Описания", "Баннеры", "Иконки"])
     await expect(dialog.getByRole("checkbox", { name })).toBeChecked();
+  const search=dialog.getByRole("checkbox",{name:"Искать бренд в интернете"});
+  await expect(search).toBeChecked();
+  await search.uncheck();
   const icons = dialog.getByRole("checkbox", { name: "Иконки" });
   await icons.focus();
   await icons.press("Space");
@@ -75,7 +78,12 @@ test("Описания и баннеры для всей партии запус
       expect(JSON.parse(task.input.prompt).userIntents).toContain("Найти по названию");
       expect(task.input.disclaimer).toBe(task.input.locale==="en-US" ? "18+. For adults only." : "18+. Solo para adultos.");
       expect(task.input.description.minOccurrences).toBe(2);
-    } else expect(task.input.disclaimer).toBeUndefined();
+    } else {
+      expect(task.input.disclaimer).toBeUndefined();
+      expect(task.input.preparation.reason).toBe("disabled");
+      expect(task.input.prompt).not.toContain("Отображение маршрутов");
+      expect(task.input.prompt).not.toContain("Поиск книг");
+    }
   }
   const taskLocales = rows
     .filter((task: { kind: string }) => task.kind === "metadata")

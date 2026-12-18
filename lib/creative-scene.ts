@@ -39,6 +39,15 @@ export const hardGambleMotifs: readonly Motif[] = [
 export function isHardGamble(motif: Motif) {
   return hardGambleMotifs.includes(motif);
 }
+export function isGamble(motif: Motif) {
+  return (gambleProps as readonly string[]).includes(motif);
+}
+export function gambleIntensity(percent: number) {
+  if (percent <= 0) return "off" as const;
+  if (percent < 35) return "light" as const;
+  if (percent < 70) return "medium" as const;
+  return "strong" as const;
+}
 
 // ISO 3166-1. Country is independent of the copy locale and the app's markets.
 export const countries =

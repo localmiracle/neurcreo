@@ -353,6 +353,10 @@ test("Пять контролей, ручные игровые предметы 
   });
   await props.selectOption("required");
   await controls.getByLabel("Уточнение к объектам").fill("Латунная подставка");
+  const intensity = controls.getByRole("slider", { name: /Сила гембла/ });
+  await expect(intensity).toHaveValue("50");
+  await intensity.press("Home");
+  await expect(controls.getByText(/Без азартных предметов/)).toBeVisible();
   await review(page, "controls", ".element-controls[open]");
   const scene = page.locator(".scene-options");
   await scene.locator("summary").press("Enter");
@@ -367,8 +371,10 @@ test("Пять контролей, ручные игровые предметы 
   await expect(games.getByLabel("Рулетка")).not.toBeChecked();
   await props.selectOption("excluded");
   await expect(scene.getByLabel("Слот 777")).toHaveCount(0);
+  await expect(intensity).toHaveCount(0);
   await props.selectOption("required");
   await expect(games.getByLabel("Слот 777")).toBeChecked();
+  await expect(intensity).toHaveValue("0");
   await scene
     .getByRole("combobox", { name: "Деталь на иконке", exact: true })
     .selectOption("sevens");
@@ -395,6 +401,8 @@ test("Пять контролей, ручные игровые предметы 
     });
     expect(brief.elementInstructions).toHaveLength(5);
     expect(brief.objects.details).toBe("Латунная подставка");
+    expect(brief.gambling.strengthPercent).toBe(0);
+    expect(brief.gambling.intensity).toBe("off");
     expect(brief.brandMasking.enabled).toBe(false);
     expect(brief.brandDirection.mark).toMatch(/Omit/);
     expect(brief.creativeText.locale).toBe("none");
@@ -458,6 +466,10 @@ test("Общие параметры изображений из списка п�
   await expect(power).toHaveValue("0");
   await expect(search).toBeVisible();
   await expect(dialog.locator(".scene-options")).toBeVisible();
+  await dialog.getByText("Контроль элементов", { exact: true }).click();
+  const gamble = slider(/Сила гембла/);
+  await expect(gamble).toHaveValue("50");
+  await gamble.press("Home");
   await power.press("End");
   await power.press("ArrowLeft");
   await theme.check();
@@ -500,6 +512,11 @@ test("Общие параметры изображений из списка п�
         enabled: true,
         strengthPercent: 95,
       });
+      expect(brief.gambling).toMatchObject({
+        enabled: false,
+        strengthPercent: 0,
+        intensity: "off",
+      });
       expect(brief.creativeText.locale).toBe("pt-BR");
       expect(brief.facts).toContain("горных троп");
       expect(item.input.preparation).toBeUndefined();
@@ -511,6 +528,7 @@ test("Общие параметры изображений из списка п�
   expect(settings).toMatchObject({
     strength: 100,
     appStubPercent: 95,
+    gamblePercent: 0,
     brandMaskPercent: 85,
     useBrandRefs: false,
     creativeTextLocale: "pt-BR",

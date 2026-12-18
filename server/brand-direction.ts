@@ -146,6 +146,7 @@ export function direction(
   masked: boolean,
   identity?: Identity,
   customSubject = false,
+  gamblePercent = 50,
 ) {
   const logo = elements["Логотип"] !== "excluded";
   const clean = elements["Фон"] === "excluded";
@@ -188,8 +189,12 @@ export function direction(
       ? [
           customSubject
             ? "Original premium brand design. Use only the requested subjects."
-            : "Original premium brand design with restrained gaming accents.",
-          "Prefer light décor and material finish. Never add gaming machines, numbered reels or betting wheels unless explicitly requested in artDirection.subject.",
+            : noProps || gamblePercent === 0
+              ? "Original premium brand design without added gambling imagery."
+              : gamblePercent >= 70
+                ? "Original premium brand design. Emphasize the selected props in artDirection.subject."
+                : "Original premium brand design with restrained gaming accents.",
+          "Never add gaming machines, numbered reels or betting wheels unless explicitly requested in artDirection.subject.",
           "Never claim an official logo. No unrelated lifestyle scenes, extra titles, bonus promises or tiny labels.",
           logo
             ? "Create a distinctive custom typographic treatment of the complete brand name " +

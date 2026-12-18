@@ -232,6 +232,13 @@ test("Изображение, редактор, доступ к файлу и р
   await mode.selectOption("auto");
   await expect(objects).toHaveCount(0);
   await mode.selectOption("required");
+  const gamble = page.getByRole("slider", { name: /Сила гембла/ });
+  await expect(gamble).toHaveValue("50");
+  await gamble.press("End");
+  await mode.selectOption("excluded");
+  await expect(gamble).toHaveCount(0);
+  await mode.selectOption("required");
+  await expect(gamble).toHaveValue("100");
   const queued = page.waitForRequest((request) =>
     request.method() === "POST" && request.url().endsWith("/api/jobs"),
   );
@@ -241,6 +248,7 @@ test("Изображение, редактор, доступ к файлу и р
   expect(body.objectDetails).toBe("Две золотые монеты в правом углу");
   expect(body.obscureBrandMark).toBe(false);
   expect(body.appStubStyle).toBe(false);
+  expect(body.gamblePercent).toBe(100);
   expect(body.creativeTextLocale).toBe("en-US");
   await expect(page).toHaveURL(new RegExp("#application/" + app.id + "/creative"));
   const errors: string[] = [];

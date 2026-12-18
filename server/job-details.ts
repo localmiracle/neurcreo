@@ -41,6 +41,7 @@ function recoverSettings(tasks: Task[], apps: string[]): Settings {
     themeOnly: input.themeOnly === true,
     appStubStyle: (prompt.appStub as Settings)?.enabled,
     appStubPercent: (prompt.appStub as Settings)?.strengthPercent,
+    gamblePercent: (prompt.gambling as Settings)?.strengthPercent ?? 50,
     brandMaskPercent: (prompt.brandMasking as Settings)?.coveragePercent,
     obscureBrandMark: (prompt.brandMasking as Settings)?.enabled,
     prompt: input.note || prompt.guidance || "",

@@ -15,6 +15,7 @@ export const batchImportInput = z.object({
     brandMaskPercent: taskInput.shape.brandMaskPercent,
     appStubStyle: taskInput.shape.appStubStyle,
     appStubPercent: taskInput.shape.appStubPercent,
+    gamblePercent: taskInput.shape.gamblePercent,
     useBrandRefs: taskInput.shape.useBrandRefs,
     creativeTextLocale: taskInput.shape.creativeTextLocale,
     elements: taskInput.shape.elements,

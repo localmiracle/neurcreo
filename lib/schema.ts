@@ -135,6 +135,7 @@ export const taskInput = z.object({
   themeOnly: z.boolean().default(false),
   appStubStyle: z.boolean().default(false),
   appStubPercent: z.number().int().min(0).max(100).default(70),
+  gamblePercent: z.number().int().min(0).max(100).default(50),
   creativeTextLocale: z
     .union([locale, z.literal("none")])
     .default("en-US"),

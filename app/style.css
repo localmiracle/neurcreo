@@ -606,6 +606,11 @@ input:disabled {
   font-size: 12px;
   line-height: 1.4;
 }
+.element-gamble {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
 .check {
   display: inline-flex;
   align-items: center;

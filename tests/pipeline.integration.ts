@@ -1163,6 +1163,8 @@ test("Скрытие креативов и смена бренда сохран�
   const prompt=JSON.parse(task.input.prompt);
   assert.equal(prompt.brandMasking.coveragePercent,80);
   assert.equal(prompt.appStub.strengthPercent,35);
+  assert.equal(prompt.gambling.strengthPercent,0);
+  assert.equal(prompt.gambling.intensity,"off");
   const scopedWrite=(user: Parameters<typeof scoped>[0],route:string,body:unknown)=>scoped(user,t=>write(t,user,route,body));
   const remove=(user: Parameters<typeof scoped>[0],ids:string[])=>scopedWrite(user,"delete-materials",{ids});
   const oldOnly={...actor,brand_scope:[brandId]}, newOnly={...actor,brand_scope:[next.id]};
@@ -1227,7 +1229,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.mode,"web");
       assert.equal(row.payload.preparation.mode,"web");
-      assert.equal(row.input.promptVersion,6);
+      assert.equal(row.input.promptVersion,7);
       const art=JSON.parse(row.input.prompt).artDirection;
       assert.equal(art.finish,undefined);
       assert.match(art.subject,/gift box/);
@@ -1280,7 +1282,7 @@ test("Неподтверждённый поиск включает общий с
       name:brand+" TEST рейсы", brand, package:"test.rare.brand"+i, facts:"TEST билеты",
     }));
     const {job} = await go("import-apps",{input:JSON.stringify(input),generation:{
-      provider:"openai",requestKey:randomUUID(),types:["banner","icon"],scene:{country:"BR"},
+      provider:"openai",requestKey:randomUUID(),types:["banner","icon"],gamblePercent:0,scene:{country:"BR"},
     }}) as unknown as {job:{id:string}};
     await db`update tasks set created_at='1980-01-01'::timestamptz where job_id=${job.id}`;
     for(let i=0;i<4;i++) await processOne();
@@ -1292,7 +1294,10 @@ test("Неподтверждённый поиск включает общий с
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.reason,"unverified");
       assert.doesNotMatch(row.input.prompt,/билеты|рейсы|test.rare/);
-      const art=JSON.parse(row.input.prompt).artDirection;
+      const {artDirection: art, gambling, brandDirection}=JSON.parse(row.input.prompt);
+      assert.equal(gambling.strengthPercent,0);
+      assert.doesNotMatch(brandDirection.concept,/restrained gaming/i);
+      assert.doesNotMatch(art.subject || "",/coins|chips|dice|cards/i);
       assert.ok(art.finish);
       assert.doesNotMatch(JSON.stringify(art),/slot machine|slot reel|roulette|777/i);
       finishes.add(art.finish);
@@ -1328,6 +1333,7 @@ test("Белая заглушка · изоляция темы, версия, о
   assert.equal(preset.settings.themeOnly,true);
   assert.deepEqual(preset.settings.refs,[]);
   assert.equal(preset.settings.searchBrand,false);
+  assert.equal(preset.settings.gamblePercent,0);
   await assert.rejects(go("jobs",params(["mockup"],options)),/новых иконок/);
   await assert.rejects(go("jobs",{...input,source:logo.id}),/исходника/);
   await assert.rejects(go("jobs",{...input,expectedWebLogoHash:"1".repeat(64)}),/логотипа/);
@@ -1544,10 +1550,10 @@ test("Быстрый импорт проверяет проценты и пер�
       requestKey: randomUUID(), types: ["banner", "icon"], provider: "openai",
       strength: 91, useBrandRefs: false, searchBrand: false, creativeTextLocale: "de-DE",
       obscureBrandMark: true, brandMaskPercent: 65, appStubStyle: true, appStubPercent: 35,
-      elements: { Объекты: "required" }, objectDetails: "TEST Compass", ...patch,
+      gamblePercent: 80, elements: { Объекты: "required" }, objectDetails: "TEST Compass", ...patch,
     },
   }) as unknown as Promise<{ job: { id: string } }>;
-  for (const bad of [{strength: 101}, {brandMaskPercent: 19}, {appStubPercent: -1}])
+  for (const bad of [{strength: 101}, {brandMaskPercent: 19}, {appStubPercent: -1}, {gamblePercent: 101}])
     await assert.rejects(start(bad));
   const empty = await db`select id from applications where org_id=${actor.org_id} and package='test.batch.controls'`;
   assert.equal(empty.length, 0);
@@ -1566,6 +1572,8 @@ test("Быстрый импорт проверяет проценты и пер�
       assert.equal(brief.brandStrength, omit ? 0 : 91);
       assert.equal(brief.brandMasking.enabled, !omit);
       assert.equal(brief.appStub.strengthPercent, omit ? 0 : 35);
+      assert.equal(brief.gambling.strengthPercent, omit ? 80 : 0);
+      assert.equal(brief.gambling.intensity, omit ? "strong" : "off");
       assert.equal(brief.creativeText.locale, "de-DE");
       assert.equal(brief.objects.details, "TEST Compass");
       assert.deepEqual(task.refs, []);

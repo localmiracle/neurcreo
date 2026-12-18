@@ -5,6 +5,7 @@ import {
   accentProps,
   gambleProps,
   effectiveScene,
+  gambleIntensity,
   hardGambleMotifs,
   isHardGamble,
   sceneForApp,
@@ -198,6 +199,52 @@ test("Область применения, совместимость и про�
     ).minimal,
     false,
   );
+});
+
+test("Сила гембла меняет автоподбор и заметность игровых предметов", () => {
+  assert.equal(gambleIntensity(0), "off");
+  assert.equal(gambleIntensity(20), "light");
+  assert.equal(gambleIntensity(50), "medium");
+  assert.equal(gambleIntensity(80), "strong");
+  const casino = /coins|cards|chips|dice|playing cards|casino chips/i;
+  const quiet = Array.from({ length: 40 }, (_, appIndex) =>
+    sceneBrief({ ...base, appIndex, gamblePercent: 0 }, "banner", 0, true)!,
+  );
+  assert.ok(quiet.every((brief) => !casino.test(String(brief.subject || ""))));
+  const light = Array.from({ length: 40 }, (_, appIndex) =>
+    sceneBrief({ ...base, appIndex, gamblePercent: 20 }, "banner", 0, true)!,
+  );
+  assert.ok(
+    light.every(
+      (brief) =>
+        !/cards|chips|dice|playing cards|casino chips/i.test(
+          String(brief.subject || ""),
+        ),
+    ),
+  );
+  assert.ok(
+    light.some((brief) => /small softly visible.*coins/i.test(String(brief.subject))),
+  );
+  const strong = Array.from({ length: 40 }, (_, appIndex) =>
+    sceneBrief({ ...base, appIndex, gamblePercent: 90 }, "banner", 0, true)!,
+  );
+  assert.ok(strong.every((brief) => casino.test(String(brief.subject || ""))));
+  assert.ok(
+    strong.every((brief) =>
+      /prominent clearly visible/.test(String(brief.subject || "")),
+    ),
+  );
+  const explicit = sceneBrief(
+    {
+      ...base,
+      gamblePercent: 0,
+      settings: sceneSettings({ motifs: ["chips"] }),
+    },
+    "banner",
+    0,
+    true,
+  );
+  assert.match(explicit!.subject!, /chips/);
 });
 
 test("Неизвестный бренд · автоподбор для пары не возвращает игровые автоматы через постановку сцены", () => {

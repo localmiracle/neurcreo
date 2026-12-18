@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState, type ReactNode } from "react";
+import { gambleIntensity } from "@/lib/creative-scene";
 import { tr } from "@/lib/i18n";
 import { localeName, playLocales } from "@/lib/locales";
 import { BrandSearch } from "./BrandPreparation";
@@ -50,6 +51,9 @@ export function useCreativeOptions(initial?: Record<string, unknown>) {
     appStubPercent: initial?.themeOnly
       ? 70
       : Number(initial?.appStubPercent ?? 70),
+    gamblePercent: initial?.themeOnly
+      ? 0
+      : Number(initial?.gamblePercent ?? 50),
     creativeTextLocale: String(initial?.creativeTextLocale || "en-US"),
     objectDetails: String(initial?.objectDetails || ""),
     elements: (initial?.elements || {}) as Record<string, string>,
@@ -72,6 +76,8 @@ export function useCreativeOptions(initial?: Record<string, unknown>) {
     obscureBrandMark: mask,
     brandMaskPercent: mask ? value.brandMaskPercent : 55,
     appStubPercent: value.appStubStyle ? value.appStubPercent : 70,
+    gamblePercent:
+      stubEnabled || controls["Объекты"] === "excluded" ? 0 : value.gamblePercent,
   };
   return { value, update, controls, stubEnabled, settings };
 }
@@ -83,6 +89,8 @@ function Range({
   min = 0,
   max = 100,
   step = 5,
+  disabled = false,
+  describedBy,
 }: {
   label: string;
   value: number;
@@ -90,6 +98,8 @@ function Range({
   min?: number;
   max?: number;
   step?: number;
+  disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
     <label className="field creative-range">
@@ -102,6 +112,8 @@ function Range({
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
+        aria-describedby={describedBy}
         aria-valuetext={value + " %"}
         onChange={(event) => change(event.currentTarget.valueAsNumber)}
       />
@@ -135,9 +147,18 @@ export function CreativeFields({
     brandMaskPercent,
     appStubStyle,
     appStubPercent,
+    gamblePercent,
     creativeTextLocale,
     objectDetails,
   } = value;
+  const objectsOff = controls["Объекты"] === "excluded";
+  const gambleHintId = useId();
+  const gambleHint = {
+    off: "Без азартных предметов в автоподборе. Выбранные вручную детали сохранятся.",
+    light: "В автоподборе возможен один небольшой игровой акцент.",
+    medium: "Игровые предметы заметны, в центре внимания остаётся бренд.",
+    strong: "Игровые предметы крупные и хорошо видны.",
+  }[gambleIntensity(gamblePercent)];
   const controlId = useId();
   const hideCopy = controls["Текст"] === "excluded";
   const hideLogo = controls["Логотип"] === "excluded";
@@ -334,6 +355,18 @@ export function CreativeFields({
             );
           })}
         </div>
+        {!stubEnabled && !objectsOff && (
+          <div className="element-gamble">
+            <Range
+              label="Сила гембла"
+              describedBy={gambleHintId}
+              value={gamblePercent}
+              disabled={busy}
+              change={(gamblePercent) => update({ gamblePercent })}
+            />
+            <p id={gambleHintId} className="muted element-hint">{tr(gambleHint)}</p>
+          </div>
+        )}
       </details>
     </>
   );

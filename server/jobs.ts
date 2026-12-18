@@ -1,6 +1,6 @@
 import { brandPlan, direction, displayBrand, elementInstructions, type Preparation } from "./brand-direction";
 import { sceneBrief, type SceneContext } from "./creative-scene";
-import { effectiveScene, sceneForApp } from "../lib/creative-scene";
+import { effectiveScene, gambleIntensity, sceneForApp } from "../lib/creative-scene";
 import { normalizeThemeOnly, verifiedTheme, themeOnlyBrief } from "./theme-only";
 import { recoveryFor } from "./image-failures";
 import { researchBrand } from "./brand-search";
@@ -87,6 +87,9 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   if (!x.themeOnly && x.creativeTextLocale === "none" && ["required","preserve"].includes(x.elements["Текст"]))
     x.elements["Текст"] = "excluded";
   const stubEnabled = x.appStubStyle && x.appStubPercent > 0;
+  const gamblePercent =
+    stubEnabled || x.elements["Объекты"] === "excluded" ? 0 : x.gamblePercent;
+  x.gamblePercent = gamblePercent;
   if (x.scene) x.scene = stubEnabled ? undefined :
     effectiveScene(x.scene, x.elements, x.types.includes("mockup"), x.apps);
   if (x.expectedWebLogoHash) check(
@@ -124,6 +127,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
       seed: parseInt(x.requestKey.slice(0, 8), 16), appIndex,
       types: x.types, controls: x.elements,
       customObjects: !!x.objectDetails && !!x.elements["Объекты"] && x.elements["Объекты"] !== "auto",
+      gamblePercent,
     };
     const customSubject = !!(sceneContext.settings?.minimal || sceneContext.settings?.motifs.length || sceneContext.customObjects);
     const app = await application(t, a, appId, true),
@@ -446,6 +450,27 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
                 instruction: "Show any requested logo completely intact, sharply focused and unobstructed. Keep all effects behind the mark. Never blur, cover, crop, fade or fragment the wordmark.",
               } : undefined;
         const stubPercent = x.appStubPercent;
+        const gamblingLevel = gambleIntensity(gamblePercent);
+        const gambling = visual
+          ? {
+              enabled: gamblePercent > 0,
+              strengthPercent: gamblePercent,
+              intensity: gamblingLevel,
+              instruction: gamblingLevel === "off"
+                ? "Keep the creative non-gambling. Do not add casino chips, playing cards, dice, roulette wheels, slot reels, 777 cabinets, betting tables or prize wheels unless those exact items are listed in artDirection.subject. Prefer brand artwork, lettering and light décor."
+                : gamblingLevel === "light"
+                  ? "Apply LIGHT gambling cues at about " +
+                    gamblePercent +
+                    "%. Use at most one small secondary casino prop and keep it softly visible. Do not fill the frame with chips, cards, dice or machines. Brand and scene stay primary."
+                  : gamblingLevel === "medium"
+                    ? "Apply a MEDIUM gambling presence at about " +
+                      gamblePercent +
+                      "%. Casino props may be clearly readable but must not dominate the brand mark or the main subject."
+                    : "Apply a STRONG gambling look at about " +
+                      gamblePercent +
+                      "%. Casino props should be prominent and clearly visible. Explicitly selected machines may be large. Brand rules and references still take priority.",
+            }
+          : undefined;
         const appStub = visual
           ? stubEnabled
             ? {
@@ -517,6 +542,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           brandStrength: visual ? x.strength : undefined,
           brandMasking,
           appStub,
+          gambling,
           creativeText,
           elements: visual ? x.elements : undefined,
           elementInstructions: visual ? elementInstructions(x.elements) : undefined,
@@ -537,7 +563,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
           );
           const taskPrompt = JSON.stringify(themeOnly ? themeOnlyBrief(theme,kind,width,height,i) : {
             ...prompt,
-            brandDirection: plan ? direction(plan,kind,x.strength,x.elements,x.obscureBrandMark,undefined,customSubject) : undefined,
+            brandDirection: plan ? direction(plan,kind,x.strength,x.elements,x.obscureBrandMark,undefined,customSubject,gamblePercent) : undefined,
             artDirection: plan ? sceneBrief(sceneContext,kind,i,plan.mode === "fallback") : undefined,
           });
           const [created] =
@@ -547,7 +573,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             imageQuality:visual ? imageQuality(x.provider,model) : undefined,
             expectedWebLogoHash:x.expectedWebLogoHash,
             addIndexedLogo:addIndexedLogo ? true : undefined,
-            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 6 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 7 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }
@@ -777,7 +803,7 @@ export async function processOne() {
           if (scene) brief.artDirection = sceneBrief(scene,kind,input.variant,found.plan.mode === "fallback");
           brief.brandDirection = direction(found.plan,kind,brief.brandStrength,
             brief.elements,brief.brandMasking?.enabled === true,found.identity,
-            !!(scene?.settings?.minimal || scene?.settings?.motifs.length || scene?.customObjects));
+            !!(scene?.settings?.minimal || scene?.settings?.motifs.length || scene?.customObjects), scene?.gamblePercent);
           brief.referenceRoles = referenceGuide(input.refs, input.source, !!webLogo);
           input.prompt = JSON.stringify(brief);
         }

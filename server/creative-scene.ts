@@ -1,6 +1,8 @@
 import {
   type Motif,
   type Scene,
+  gambleIntensity,
+  isGamble,
   isHardGamble,
   isSubject,
   motifAllowed,
@@ -151,6 +153,7 @@ export type SceneContext = {
   types: string[];
   controls: Record<string, string>;
   customObjects: boolean;
+  gamblePercent?: number;
 };
 
 export function sceneBrief(
@@ -219,15 +222,39 @@ export function sceneBrief(
   const index = seed + appIndex + variant;
   const needsPerson = controls["Персонаж"] === "required";
   const needsObject = controls["Объекты"] === "required";
-  const pool = automaticStories.filter(
-    (row) =>
-      (!needsPerson || row.picks.some(isSubject)) &&
-      (!needsObject || row.picks.some((m) => !isSubject(m))),
+  const gamble = gambleIntensity(
+    controls["Объекты"] === "excluded" ? 0 : (c.gamblePercent ?? 50),
   );
+  const fitted = automaticStories.filter((row) => {
+    if (needsPerson && !row.picks.some(isSubject)) return false;
+    if (needsObject && !row.picks.some((m) => !isSubject(m))) return false;
+    const gambles = row.picks.filter(isGamble);
+    if (gamble === "off") return !gambles.length;
+    if (gamble === "light")
+      return gambles.every((m) => m === "coins") && gambles.length <= 1;
+    return true;
+  });
+  const strong = fitted.filter((row) => row.picks.some(isGamble));
+  const calm = automaticStories.filter((row) => !row.picks.some(isGamble));
+  const pool =
+    gamble === "strong" && strong.length
+      ? strong
+      : fitted.length
+        ? fitted
+        : gamble === "off" || gamble === "light"
+          ? calm
+          : automaticStories;
   const autoStory = pool[index % pool.length];
   const picks = manual ? s.motifs : allowAuto ? autoStory.picks : [];
   const allowed = picks.filter((m) => motifAllowed(m, controls));
   const focus = paired ? allowed.slice(0, 1) : allowed;
+  const shown = (motif: Motif) => {
+    const text = details[motif];
+    if (!isGamble(motif) || gamble === "medium") return text;
+    if (gamble === "off" || gamble === "light")
+      return "a small softly visible " + text.replace(/^(?:a|an) /, "");
+    return "a prominent clearly visible " + text.replace(/^(?:a|an) /, "");
+  };
   const story = manual
     ? stories.find(
         (row) =>
@@ -289,7 +316,7 @@ export function sceneBrief(
         ? (needsPerson || needsObject
             ? "Integrate these details and any other explicitly required elements: "
             : "Integrate only these details with no extra props or characters: ") +
-          focus.map((m) => details[m]).join(", ") +
+          focus.map(shown).join(", ") +
           "."
         : undefined,
     accent: local

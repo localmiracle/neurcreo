@@ -22,6 +22,7 @@ export function themeOnlyFields(types: readonly string[]) {
     brandMaskPercent: 55,
     appStubStyle: false,
     appStubPercent: 0,
+    gamblePercent: 0,
     creativeTextLocale: "none",
     elements: {},
     objectDetails: "",

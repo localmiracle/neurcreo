@@ -168,6 +168,7 @@ const en: Record<string, string> = {
     "JSON includes the manifest and metadata. Choose ZIP to include images. This tour creates no files.",
   "В рабочем каталоге откройте профиль из результатов поиска. Здесь хранятся стиль бренда и референсы.":
     "Open the profile from the catalog results to find the brand style and references.",
+  Документация: "Documentation",
   "Тур по студии": "Studio tour",
   "Нажмите на название бренда в параметрах листинга, чтобы открыть его профиль.":
     "Select the brand name in the listing details to open its profile.",

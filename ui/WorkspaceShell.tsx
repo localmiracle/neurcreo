@@ -4,6 +4,7 @@ import {
   Activity,
   Bell,
   BookOpen,
+  BookOpenText,
   Boxes,
   GalleryHorizontalEnd,
   PanelsTopLeft,
@@ -25,6 +26,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import StudioGuide from "./StudioGuide";
 import WorkspaceTour from "./WorkspaceTour";
 import { tourChapters, type TourRenderer } from "./tourLessons";
 import { api, ApiError, type Me, label } from "@/lib/client";
@@ -96,6 +98,7 @@ export default function WorkspaceShell({
   const [compact, setCompact] = useState(
     () => localStorage.getItem("studio-compact-nav") === "true",
   );
+  const [guide, setGuide] = useState(false);
   const [mobile, setMobile] = useState(false),
     [switching, setSwitching] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -389,6 +392,17 @@ export default function WorkspaceShell({
               <Compass size={17} aria-hidden="true" />
               <span>{tr("Тур")}</span>
             </button>
+            <button
+              type="button"
+              className="shell-icon guide-launch"
+              onClick={() => setGuide(true)}
+              title={tr("Документация")}
+              aria-label={tr("Документация")}
+              aria-haspopup="dialog"
+            >
+              <BookOpenText size={17} aria-hidden />
+              <span>{tr("Документация")}</span>
+            </button>
             <a
               className="shell-icon"
               href="#notifications"
@@ -405,6 +419,9 @@ export default function WorkspaceShell({
       <aside id="desk-sidebar" className="desk-rail">
         {links(false)}
       </aside>
+      {guide && !touring && (
+        <StudioGuide shortcut={shortcut} close={() => setGuide(false)} />
+      )}
       {mobile && (
         <dialog
           ref={dialog}

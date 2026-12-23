@@ -604,3 +604,167 @@ test("Повтор запроса после потерянного ответа
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("Документация в студии · поиск, шаблон, возврат к правкам и обе темы", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const key = await owner(page);
+  const b = await command(page, "brands", { name: "TEST Бренд", profile: {} });
+  const app = await command(page, "applications", {
+    name: "TEST Путеводитель по горным маршрутам и национальным паркам",
+    brand_id: b.id,
+    package: "test.guide.p" + key,
+    facts: "Список маршрутов",
+    locales: ["en-US"],
+  });
+  const url = "/#application/" + app.id + "/aso/en-US";
+  await page.goto(url);
+  await page.getByRole("button", { name: "Закрыть тур", exact: true }).click();
+  const title = page.getByRole("textbox", { name: /^Название/ });
+  await title.fill("Unsaved guide test");
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && r.url().includes("/api/")) writes.push(r.url());
+  });
+  const trigger = page.getByRole("button", {
+    name: "Документация",
+    exact: true,
+  });
+  const modal = page.getByRole("dialog", { name: "Документация", exact: true });
+  const field = modal.getByRole("searchbox");
+  const nav = modal.getByRole("navigation");
+  await expect(page.locator(".tour-launch + .guide-launch")).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark")
+      await page.getByRole("button", { name: "Сменить тему" }).click();
+    for (const [width, height] of [
+      [1920, 1080],
+      [1440, 900],
+      [1280, 800],
+      [1024, 768],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await capture(page, "guide-toolbar-" + theme + "-" + width);
+      await trigger.click();
+      await expect(
+        modal.getByRole("heading", { name: "Быстрый старт" }),
+      ).toBeVisible();
+      await expect(modal.locator("a[href^='http']")).toHaveCount(0);
+      await expect(modal.getByRole("article")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(
+        await modal.evaluate((el) =>
+          [
+            document.documentElement,
+            el,
+            ...el.querySelectorAll(
+              ".guide-reading,.guide-layout,.guide-head,.guide-nav",
+            ),
+          ].every((e) => e.scrollWidth <= e.clientWidth + 1),
+        ),
+      ).toBe(true);
+      await capture(page, "guide-" + theme + "-" + width);
+      if (width === 390) {
+        await modal.getByRole("combobox").selectOption("scene");
+        await expect(
+          modal.getByRole("heading", { name: "Сила гембла" }),
+        ).toBeVisible();
+        await capture(page, "guide-mobile-" + theme);
+      } else {
+        await expect(nav.getByRole("button")).toHaveCount(10);
+        await nav.getByRole("button", { name: "Контроль элементов" }).click();
+      }
+      if (width === 1440 || width === 390) await inspectAccessibility(page);
+      await page.keyboard.press("Escape");
+      await expect(modal).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(title).toHaveValue("Unsaved guide test");
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await trigger.press("Enter");
+  await expect(field).toBeFocused();
+  await field.fill("Гембла");
+  await expect(modal.locator("mark").first()).toHaveText("гембла");
+  await expect(modal.locator(".guide-result").first()).toContainText(
+    "автоподбор",
+  );
+  await inspectAccessibility(page);
+  await capture(page, "guide-results");
+  await field.press("Enter");
+  await expect(
+    modal.getByRole("heading", { name: "Сила гембла" }),
+  ).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(field).toBeFocused();
+  await field.fill("импорт");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("");
+  await field.fill("unknown".repeat(60));
+  await expect(modal.getByText("Ничего не найдено")).toBeVisible();
+  await modal.getByRole("button", { name: "Сбросить поиск" }).click();
+  await expect(field).toHaveValue("");
+  await nav.getByRole("button", { name: "Массовый импорт" }).click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    modal.getByRole("link", { name: "Скачать шаблон для AI" }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe("BATCH_APP_IMPORT_AI.md");
+  expect(await file.failure()).toBeNull();
+  for (const item of await nav.getByRole("button").all()) {
+    await item.click();
+    await expect(
+      modal.getByRole("article").getByRole("heading", { level: 3 }),
+    ).toHaveText(await item.innerText());
+  }
+  await modal.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await expect(page).toHaveURL(url);
+  await expect(title).toHaveValue("Unsaved guide test");
+  await expect(trigger).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("Documentation · mobile English, touch navigation and return to tour", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    await owner(page);
+    await page.addInitScript(() =>
+      localStorage.setItem("studio-ui-locale", "en"),
+    );
+    await page.goto("/#applications");
+    await page.getByRole("button", { name: "Close tour" }).tap();
+    await page
+      .getByRole("button", { name: "Documentation", exact: true })
+      .tap();
+    const modal = page.getByRole("dialog", { name: "Documentation" });
+    await modal.getByRole("combobox").selectOption("mockups");
+    await expect(
+      modal.getByRole("heading", { name: "Seamless mockups" }),
+    ).toBeVisible();
+    await modal.getByRole("searchbox").fill("queue");
+    await modal
+      .locator(".guide-result")
+      .filter({ hasText: "Queue and errors" })
+      .first()
+      .tap();
+    await expect(
+      modal.getByRole("heading", { name: "Queue and errors" }),
+    ).toBeVisible();
+    await capture(page, "guide-english");
+    await modal.getByRole("button", { name: "Close", exact: true }).tap();
+    await page.getByRole("button", { name: "Studio tour" }).tap();
+    await inspectStep(page, "catalog-search", "Brand profile");
+  } finally {
+    await page.context().close();
+  }
+});

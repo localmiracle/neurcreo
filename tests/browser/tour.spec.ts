@@ -35,7 +35,11 @@ async function inspectStep(page: Page, anchor: string, title: string) {
   await expect(ring).toBeVisible();
   await expect
     .poll(async () => {
-      const a = await target.boundingBox(),
+      const a = await (
+          ["batch-text", "gamble-intensity"].includes(anchor)
+            ? target.locator("..")
+            : target
+        ).boundingBox(),
         r = await ring.boundingBox(),
         c = await card.boundingBox(),
         v = page.viewportSize()!;
@@ -57,6 +61,25 @@ async function inspectStep(page: Page, anchor: string, title: string) {
     })
     .toBe(true);
 }
+async function inspectAccessibility(page: Page) {
+  if (process.env.TOUR_AXE) {
+    await page.addScriptTag({ path: process.env.TOUR_AXE });
+    const issues = await page.evaluate(async () =>
+      (
+        await (window as unknown as { axe: typeof import("axe-core") }).axe.run(
+          document,
+          {
+            runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
+          },
+        )
+      ).violations.map((v) => ({
+        id: v.id,
+        nodes: v.nodes.map((n) => n.target),
+      })),
+    );
+    expect(issues).toEqual([]);
+  }
+}
 async function capture(page: Page, name: string) {
   if (!process.env.TOUR_CAPTURES) return;
   await mkdir(process.env.TOUR_CAPTURES, { recursive: true });
@@ -65,7 +88,7 @@ async function capture(page: Page, name: string) {
     animations: "disabled",
   });
 }
-test("Семь шагов на реальном приложении, пропуск, продолжение и сохранность черновика", async ({
+test("Девять шагов на реальном приложении, пропуск, продолжение и сохранность правок", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -98,7 +121,9 @@ test("Семь шагов на реальном приложении, пропу
   const stepTitles = [
     "Профиль бренда",
     "Карточка приложения",
+    "Добавление списком",
     "Графика для листинга",
+    "Настройка креативов",
     "Тексты по локалям",
     "Проверка метаданных",
     "Согласование версий",
@@ -107,7 +132,9 @@ test("Семь шагов на реальном приложении, пропу
   const anchors = [
     "brand-profile",
     "open-app-" + app.id,
+    "batch-import",
     "tab-creative",
+    "element-controls",
     "listing-locale",
     "quality-versions",
     "review-status",
@@ -139,7 +166,31 @@ test("Семь шагов на реальном приложении, пропу
       await expect(dialog.locator(".tour-content")).toContainText(
         "TEST Альпинизм",
       );
-    } else if (i === 2) {
+    } else if (anchors[i] === "batch-import") {
+      await target(anchors[i]).click();
+      await inspectStep(page, "batch-text", stepTitles[i]);
+      await expect(next).toHaveCount(0);
+      await expect(dialog.locator('button[type="submit"]')).toHaveCount(0);
+      await target("batch-text").press("Space");
+      await expect(target("batch-text")).not.toBeChecked();
+      await expect(
+        dialog.locator(".batch-materials input:checked"),
+      ).toHaveCount(2);
+    } else if (anchors[i] === "element-controls") {
+      await target(anchors[i]).press("Enter");
+      await inspectStep(page, "gamble-intensity", stepTitles[i]);
+      const slider = target("gamble-intensity");
+      await expect(slider).toBeFocused();
+      await expect(slider).toHaveValue("50");
+      await slider.press("ArrowLeft");
+      await expect(slider).toHaveValue("45");
+      await expect(next).toHaveCount(0);
+      await slider.press("Home");
+      await expect(slider).toHaveValue("0");
+      await expect(dialog.locator("#tour-instruction")).toContainText(
+        "вручную",
+      );
+    } else if (anchors[i] === "tab-creative") {
       await page.keyboard.press("Escape");
       await expect(launch).toBeFocused();
       await expect(title).toHaveValue("My unsaved listing");
@@ -151,24 +202,9 @@ test("Семь шагов на реальном приложении, пропу
       await inspectStep(page, anchors[i], stepTitles[i]);
       await target(anchors[i]).click();
       await expect(dialog.locator("[data-tour-anchor=gallery]")).toBeVisible();
-    } else if (i === 3) {
+    } else if (anchors[i] === "listing-locale") {
       await capture(page, "listing-language");
-      if (process.env.TOUR_AXE) {
-        await page.addScriptTag({ path: process.env.TOUR_AXE });
-        const issues = await page.evaluate(async () =>
-          (
-            await (
-              window as unknown as { axe: typeof import("axe-core") }
-            ).axe.run(document, {
-              runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
-            })
-          ).violations.map((v) => ({
-            id: v.id,
-            nodes: v.nodes.map((n) => n.target),
-          })),
-        );
-        expect(issues).toEqual([]);
-      }
+      await inspectAccessibility(page);
       await target(anchors[i]).selectOption("de-DE");
       await expect(dialog.locator("#tour-instruction")).toContainText(
         /Сейчас выбрано «Немецкий.*de-DE»/,
@@ -176,7 +212,7 @@ test("Семь шагов на реальном приложении, пропу
       await expect(next).toHaveCount(0);
       await target(anchors[i]).selectOption("en-US");
       await expect(target(anchors[i])).toHaveValue("en-US");
-    } else if (i === 5) {
+    } else if (anchors[i] === "review-status") {
       await target(anchors[i]).selectOption("draft");
       await expect(dialog.locator("#tour-instruction")).toContainText(
         "Сейчас выбрано «Референс»",
@@ -184,7 +220,7 @@ test("Семь шагов на реальном приложении, пропу
       await expect(next).toHaveCount(0);
       await target(anchors[i]).selectOption("approved");
       await expect(target(anchors[i])).toHaveValue("approved");
-    } else if (i === 6) {
+    } else if (anchors[i] === "export") {
       await target(anchors[i]).click();
       await inspectStep(page, "export-format", stepTitles[i]);
       await target("export-format").selectOption("csv");
@@ -198,14 +234,16 @@ test("Семь шагов на реальном приложении, пропу
         await expect(dialog.locator(".tour-content")).toContainText(
           "Карта троп",
         );
-      if (i === 4)
+      if (anchors[i] === "quality-versions")
         await expect(target(anchors[i])).toHaveAttribute(
           "aria-pressed",
           "true",
         );
     }
     const advance =
-      i === 6 ? dialog.getByRole("button", { name: "Завершить тур" }) : next;
+      anchors[i] === "export"
+        ? dialog.getByRole("button", { name: "Завершить тур" })
+        : next;
     await expect(advance).toBeFocused();
     await advance.click();
   }
@@ -226,13 +264,81 @@ test("Семь шагов на реальном приложении, пропу
     for (const [i, anchor] of anchors.entries()) {
       await jump.selectOption(String(i));
       await inspectStep(page, anchor, stepTitles[i]);
-      if (i === 4) await capture(page, "quality-" + w);
+      if (anchor === "quality-versions") await capture(page, "quality-" + w);
+      if (anchor === "batch-import" || anchor === "element-controls") {
+        await target(anchor).click();
+        const field =
+          anchor === "batch-import" ? "batch-text" : "gamble-intensity";
+        await inspectStep(page, field, stepTitles[i]);
+        await capture(page, field + "-" + w);
+        if (field === "batch-text") await target(field).locator("..").click();
+        else await target(field).click({ position: { x: 2, y: 12 } });
+        await expect(next).toBeFocused();
+      }
     }
   }
   await page.getByRole("button", { name: "Закрыть тур" }).click();
   await expect(title).toHaveValue("My unsaved listing");
   expect(writes).toEqual([]);
 });
+test("Прежний шаг сохраняется, учебный импорт и сила гембла работают на английском с касаниями", async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    baseURL,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await owner(page);
+    const { user } = await (await page.request.get("/api/me")).json();
+    const key = "studio-tour-v1/" + user.id + "/" + user.org_id;
+    await page.addInitScript(() => {
+      localStorage.setItem("studio-ui-locale", "en");
+      localStorage.setItem("studio-theme", "dark");
+    });
+    await page.goto("/");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Close tour" }).tap();
+    const launch = page.getByRole("button", {
+      name: "Studio tour",
+      exact: true,
+    });
+    const jump = dialog.getByRole("combobox", { name: "Jump to step" });
+    await page.evaluate((k) => localStorage.setItem(k, "6"), key);
+    await launch.tap();
+    await inspectStep(page, "export-format", "Export the listing");
+    await jump.selectOption("2");
+    await dialog.locator("[data-tour-anchor=batch-import]").tap();
+    await inspectStep(page, "batch-text", "Bulk import");
+    await inspectAccessibility(page);
+    await capture(page, "batch-en");
+    await dialog.getByLabel("Descriptions", { exact: true }).tap();
+    await expect(dialog.locator("#tour-instruction")).toContainText("40 apps");
+    await jump.selectOption("4");
+    await dialog.getByRole("button", { name: "Close tour" }).tap();
+    await page.reload();
+    await launch.tap();
+    await inspectStep(page, "element-controls", "Creative settings");
+    await dialog.locator("[data-tour-anchor=element-controls]").tap();
+    await inspectStep(page, "gamble-intensity", "Creative settings");
+    await inspectAccessibility(page);
+    await capture(page, "controls-en");
+    const slider = dialog.getByRole("slider", { name: /Gambling intensity/ });
+    await slider.tap({ position: { x: 1, y: 14 } });
+    await expect(slider).toHaveValue("0");
+    await expect(dialog.locator("#tour-instruction")).toContainText(
+      "automatic selection",
+    );
+    await dialog.getByRole("button", { name: "Next", exact: true }).tap();
+    await inspectStep(page, "more-filters", "Listing languages");
+  } finally {
+    await page.context().close();
+  }
+});
+
 test("Мобильный тур наблюдателя в пустом пространстве на английском", async ({
   page,
   browser,
@@ -332,7 +438,7 @@ test("Первый вход запускает тур, ошибка катало
   await expect(page).toHaveURL(/\?source=help#knowledge$/);
   await page
     .getByRole("combobox", { name: "Перейти к шагу" })
-    .selectOption("6");
+    .selectOption("8");
   await inspectStep(page, "export-format", "Экспорт комплекта");
   await page.keyboard.press("Escape");
   await expect(
@@ -385,7 +491,7 @@ test("Ошибка перехода, повторная загрузка и ре
   await expect(dialog.locator(".tour-content")).toContainText("TEST Brand");
   await dialog
     .getByRole("combobox", { name: "Перейти к шагу" })
-    .selectOption("3");
+    .selectOption("5");
   await inspectStep(page, "editor-ja-JP", "Тексты по локалям");
   await dialog.locator("[data-tour-anchor=editor-ja-JP]").click();
   await expect(dialog.locator("[data-tour-anchor=listing-locale]")).toHaveValue(

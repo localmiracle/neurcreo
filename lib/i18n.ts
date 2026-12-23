@@ -132,6 +132,42 @@ const en: Record<string, string> = {
   "Текст дисклеймера": "Disclaimer text",
   "18+. Только для совершеннолетних.": "18+. For adults only.",
   "По умолчанию предупреждение зависит от языка. Свой текст добавится без перевода во все выбранные локали.": "The default disclaimer follows the listing language. Custom text is used verbatim for all selected locales.",
+  "Добавление списком":
+    "Bulk import",
+  "Настройка креативов":
+    "Creative settings",
+  "Описания":
+    "Descriptions",
+  "Что подготовить":
+    "What to prepare",
+  "Список приложений":
+    "Application list",
+  "Нажмите «Добавить списком». Попробуем на примере без создания карточек и платных заданий.":
+    "Select “Add in bulk” to try a sample list. This won’t create apps or start paid jobs.",
+  "Остались баннеры и иконки. За раз можно запустить до 40 приложений или сохранить до 200 через «Только добавить».":
+    "Only banners and icons remain. Generate for up to 40 apps at once or save up to 200 with “Add only”.",
+  "Раскройте «Контроль элементов». Здесь задают, что добавить, убрать или сохранить с референса.":
+    "Open “Element controls” to choose what to add, remove or keep from a reference.",
+  "При 0 % автоподбор исключает азартные предметы. Детали, выбранные вручную в разделе «Сюжет и стиль», сохраняются.":
+    "At 0%, automatic selection excludes gambling props. Details you select in “Scene and style” are kept.",
+  "Снимите галочку «Описания», чтобы подготовить только баннеры и иконки.":
+    "Uncheck “Descriptions” to prepare only banners and icons.",
+  "Сдвиньте ползунок «Сила гембла» влево до 0 % или нажмите Home.":
+    "Move “Gambling intensity” all the way left to 0% or press Home.",
+  "В рабочую форму можно вставить названия построчно, JSON или таблицу. Здесь уже есть два примера.":
+    "Paste one name per line, JSON or a table in the import form. Try these two examples here.",
+  "Учебный пример. Настройки не сохраняются.":
+    "Practice example. Changes won’t be saved.",
+  "Здесь собраны иконки, баннеры и скриншоты. Ход генерации и повтор заданий доступны в «Автоматизациях».":
+    "Find icons, banners and screenshots here. Track generation and repeat jobs in Automations.",
+  "У каждой локали свои название и описания. Новые языки можно добавить при запуске генерации.":
+    "Each locale has its own title and descriptions. Add languages when starting generation.",
+  "Проверьте длину полей, плотность ключей и сходство текстов. Для анализа Google NLP нужно подключить сервис.":
+    "Check field lengths, keyword density and text similarity. Connect Google NLP for additional analysis.",
+  "JSON содержит манифест и метаданные. Для изображений выберите ZIP. Тур не создаёт файлы.":
+    "JSON includes the manifest and metadata. Choose ZIP to include images. This tour creates no files.",
+  "В рабочем каталоге откройте профиль из результатов поиска. Здесь хранятся стиль бренда и референсы.":
+    "Open the profile from the catalog results to find the brand style and references.",
   "Тур по студии": "Studio tour",
   "Нажмите на название бренда в параметрах листинга, чтобы открыть его профиль.":
     "Select the brand name in the listing details to open its profile.",
@@ -139,8 +175,6 @@ const en: Record<string, string> = {
     "The brand profile is open. Check the writing style, keywords and visual references here.",
   "Введите название бренда в строке поиска и нажмите Enter.":
     "Type a brand name in the search field and press Enter.",
-  "Поиск применён. Когда команда добавит бренд, его профиль можно будет открыть из результатов.":
-    "Search applied. Once the team adds a brand, you can open its profile from these results.",
   "Нажмите на название приложения в каталоге, чтобы открыть его карточку.":
     "Select the application name in the catalog to open its details.",
   "Карточка открыта. В ней собраны функции приложения, локали и разделы с материалами.":
@@ -150,8 +184,6 @@ const en: Record<string, string> = {
     "Registry is open. It lists each application's brand, languages and status.",
   "Откройте вкладку «Креативы» в карточке приложения.":
     "Open the Creatives tab in the application.",
-  "Галерея открыта. Здесь хранятся версии иконок, обложек и скриншотов.":
-    "The gallery is open. It holds versions of icons, feature graphics and screenshots.",
   "Нажмите значок таблицы в библиотеке ассетов.":
     "Select the table icon in the asset library.",
   "Включена таблица. Здесь можно сравнивать типы материалов, версии и статусы.":
@@ -159,16 +191,12 @@ const en: Record<string, string> = {
   "В поле локализации выберите {locale}.":
     "Choose {locale} in the locale selector.",
   "Откройте редактор для локали {locale}.": "Open the editor for {locale}.",
-  "Открыта версия для {locale}. У неё свои название, краткое и полное описания.":
-    "The {locale} listing is open with its own title, short description and full description.",
   "Раскройте «Ещё фильтры», чтобы найти фильтр по локали.":
     "Open More filters to find the locale filter.",
   "Здесь можно сузить каталог до одного языка. У каждой локали приложения будет свой текст.":
     "Filter the catalog by language here. Each application locale has its own listing.",
   "Нажмите «По версиям», чтобы перейти от сводки к проверкам отдельных текстов.":
     "Select By version to see checks for individual listings.",
-  "Вы видите отчёты по версиям. Они помогают найти ограничения, проверить ключи и сходство текстов.":
-    "Version reports are open. Use them to review limits, keyword usage and text similarity.",
   "В фильтре статуса выберите «Утверждено».":
     "Choose Approved in the status filter.",
   "Фильтр применён. В списке остаются только утверждённые командой версии.":
@@ -177,8 +205,6 @@ const en: Record<string, string> = {
     "Select Export in the application to open the package options.",
   "Выберите JSON в поле формата, чтобы подготовить манифест и метаданные.":
     "Choose JSON in the format selector for a manifest and metadata.",
-  "Формат выбран. В рабочем экспорте JSON содержит манифест и метаданные, а ZIP также включает изображения.":
-    "Format selected. In a live export, JSON includes the manifest and metadata. ZIP also includes the images.",
   "Пропустить шаг": "Skip step",
   "Шаг выполнен": "Step complete",
   "Параметры экспорта": "Export options",

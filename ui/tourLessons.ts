@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Action, Entity } from "@/lib/client";
+import { roles } from "@/lib/roles";
 import { tr } from "@/lib/i18n";
 import { localeName } from "@/lib/locales";
 
@@ -9,19 +10,32 @@ export type TourRenderer = (
   action: Action,
   search?: string,
 ) => ReactNode;
-export const tourChapters = [
-  "Профиль бренда",
-  "Карточка приложения",
-  "Графика для листинга",
-  "Тексты по локалям",
-  "Проверка метаданных",
-  "Согласование версий",
-  "Экспорт комплекта",
+// Keep the seven original storage keys so a saved step survives role and order changes.
+const chapters = [
+  { id: "0", title: "Профиль бренда" },
+  { id: "1", title: "Карточка приложения" },
+  { id: "batch", title: "Добавление списком" },
+  { id: "2", title: "Графика для листинга" },
+  { id: "controls", title: "Настройка креативов" },
+  { id: "3", title: "Тексты по локалям" },
+  { id: "4", title: "Проверка метаданных" },
+  { id: "5", title: "Согласование версий" },
+  { id: "6", title: "Экспорт комплекта" },
 ] as const;
+type ChapterId = (typeof chapters)[number]["id"];
+
+export function tourChapters(role: string) {
+  return chapters.filter(({ id }) => {
+    if (id === "batch") return roles.manage.includes(role);
+    if (id === "controls")
+      return roles.visual.includes(role) || role === "operator";
+    return true;
+  });
+}
 
 type Exercise =
   | { kind: "navigate"; destination: string }
-  | { kind: "click" | "search" | "export" }
+  | { kind: "click" | "search" | "export" | "batch" | "controls" }
   | { kind: "choose"; value: string };
 type Lesson = {
   route: string;
@@ -33,7 +47,7 @@ type Lesson = {
 };
 export const formatInstruction =
   "Выберите JSON в поле формата, чтобы подготовить манифест и метаданные.";
-export function tourLessons(app?: Entity): Lesson[] {
+export function tourLessons(app?: Entity): Record<ChapterId, Lesson> {
   const base = app ? "application/" + app.id : "";
   const locales = app?.locales ?? [];
   const nextLocale = locales[1] ?? locales[0];
@@ -42,12 +56,12 @@ export function tourLessons(app?: Entity): Lesson[] {
     target: "export-format",
     instruction: tr(formatInstruction),
     outcome: tr(
-      "Формат выбран. В рабочем экспорте JSON содержит манифест и метаданные, а ZIP также включает изображения.",
+      "JSON содержит манифест и метаданные. Для изображений выберите ZIP. Тур не создаёт файлы.",
     ),
     exercise: { kind: "choose", value: "json" },
   };
-  return [
-    app
+  return {
+    "0": app
       ? {
           route: base,
           target: "brand-profile",
@@ -66,11 +80,11 @@ export function tourLessons(app?: Entity): Lesson[] {
             "Введите название бренда в строке поиска и нажмите Enter.",
           ),
           outcome: tr(
-            "Поиск применён. Когда команда добавит бренд, его профиль можно будет открыть из результатов.",
+            "В рабочем каталоге откройте профиль из результатов поиска. Здесь хранятся стиль бренда и референсы.",
           ),
           exercise: { kind: "search" },
         },
-    app
+    "1": app
       ? {
           route: "applications",
           target: "open-app-" + app.id,
@@ -92,13 +106,35 @@ export function tourLessons(app?: Entity): Lesson[] {
           ),
           exercise: { kind: "click" },
         },
-    app
+    batch: {
+      route: "applications",
+      target: "batch-import",
+      instruction: tr(
+        "Нажмите «Добавить списком». Попробуем на примере без создания карточек и платных заданий.",
+      ),
+      outcome: tr(
+        "Остались баннеры и иконки. За раз можно запустить до 40 приложений или сохранить до 200 через «Только добавить».",
+      ),
+      exercise: { kind: "batch" },
+    },
+    controls: {
+      route: "creative-options",
+      target: "element-controls",
+      instruction: tr(
+        "Раскройте «Контроль элементов». Здесь задают, что добавить, убрать или сохранить с референса.",
+      ),
+      outcome: tr(
+        "При 0 % автоподбор исключает азартные предметы. Детали, выбранные вручную в разделе «Сюжет и стиль», сохраняются.",
+      ),
+      exercise: { kind: "controls" },
+    },
+    "2": app
       ? {
           route: base,
           target: "tab-creative",
           instruction: tr("Откройте вкладку «Креативы» в карточке приложения."),
           outcome: tr(
-            "Галерея открыта. Здесь хранятся версии иконок, обложек и скриншотов.",
+            "Здесь собраны иконки, баннеры и скриншоты. Ход генерации и повтор заданий доступны в «Автоматизациях».",
           ),
           exercise: { kind: "navigate", destination: base + "/creative" },
         }
@@ -111,48 +147,49 @@ export function tourLessons(app?: Entity): Lesson[] {
           ),
           exercise: { kind: "click" },
         },
-    app && nextLocale
-      ? {
-          route:
-            base +
-            (locales.length > 1 ? "/aso/" + locales[0] : "/localizations"),
-          target:
-            locales.length > 1 ? "listing-locale" : "editor-" + nextLocale,
-          instruction: (locales.length > 1
-            ? tr("В поле локализации выберите {locale}.")
-            : tr("Откройте редактор для локали {locale}.")
-          ).replace("{locale}", localeName(nextLocale)),
-          outcome: tr(
-            "Открыта версия для {locale}. У неё свои название, краткое и полное описания.",
-          ).replace("{locale}", localeName(nextLocale)),
-          exercise: {
-            kind: "navigate",
-            destination: base + "/aso/" + nextLocale,
+    "3":
+      app && nextLocale
+        ? {
+            route:
+              base +
+              (locales.length > 1 ? "/aso/" + locales[0] : "/localizations"),
+            target:
+              locales.length > 1 ? "listing-locale" : "editor-" + nextLocale,
+            instruction: (locales.length > 1
+              ? tr("В поле локализации выберите {locale}.")
+              : tr("Откройте редактор для локали {locale}.")
+            ).replace("{locale}", localeName(nextLocale)),
+            outcome: tr(
+              "У каждой локали свои название и описания. Новые языки можно добавить при запуске генерации.",
+            ).replace("{locale}", localeName(nextLocale)),
+            exercise: {
+              kind: "navigate",
+              destination: base + "/aso/" + nextLocale,
+            },
+          }
+        : {
+            route: "applications",
+            target: "more-filters",
+            instruction: tr(
+              "Раскройте «Ещё фильтры», чтобы найти фильтр по локали.",
+            ),
+            outcome: tr(
+              "Здесь можно сузить каталог до одного языка. У каждой локали приложения будет свой текст.",
+            ),
+            exercise: { kind: "click" },
           },
-        }
-      : {
-          route: "applications",
-          target: "more-filters",
-          instruction: tr(
-            "Раскройте «Ещё фильтры», чтобы найти фильтр по локали.",
-          ),
-          outcome: tr(
-            "Здесь можно сузить каталог до одного языка. У каждой локали приложения будет свой текст.",
-          ),
-          exercise: { kind: "click" },
-        },
-    {
+    "4": {
       route: "quality",
       target: "quality-versions",
       instruction: tr(
         "Нажмите «По версиям», чтобы перейти от сводки к проверкам отдельных текстов.",
       ),
       outcome: tr(
-        "Вы видите отчёты по версиям. Они помогают найти ограничения, проверить ключи и сходство текстов.",
+        "Проверьте длину полей, плотность ключей и сходство текстов. Для анализа Google NLP нужно подключить сервис.",
       ),
       exercise: { kind: "click" },
     },
-    {
+    "5": {
       route: "reviews",
       target: "review-status",
       instruction: tr("В фильтре статуса выберите «Утверждено»."),
@@ -161,7 +198,7 @@ export function tourLessons(app?: Entity): Lesson[] {
       ),
       exercise: { kind: "choose", value: "approved" },
     },
-    app
+    "6": app
       ? {
           route: base,
           target: "export",
@@ -172,5 +209,5 @@ export function tourLessons(app?: Entity): Lesson[] {
           exercise: { kind: "export" },
         }
       : format,
-  ];
+  };
 }

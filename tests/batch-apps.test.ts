@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { batchRows } from "../server/batch-apps";
 
 test("JSON-массив приложений разбирается по шаблону", () => {
@@ -60,4 +61,21 @@ test("Обёртка apps и таблица с темой тоже работа�
   );
   assert.equal(table[0].facts, "Тема один");
   assert.equal(table[0].package, "com.one.app");
+});
+
+test("Примеры JSON и TSV из скачиваемого шаблона проходят рабочий импорт", () => {
+  const template = readFileSync("docs/BATCH_APP_IMPORT_AI.md", "utf8");
+  const examples = [...template.matchAll(/```(json|tsv)\n([\s\S]*?)\n```/g)];
+  assert.deepEqual(examples.map((match) => match[1]), ["json", "tsv"]);
+  const [json, table] = examples.map((match) => batchRows(match[2], 40));
+  assert.equal(json.length, 3);
+  assert.equal(table.length, 2);
+  assert.deepEqual(
+    table,
+    json.slice(0, 2).map((row) => ({ ...row, line: row.line + 1 })),
+  );
+  for (const row of json) {
+    assert.ok(row.separateBrand && row.facts && row.package && row.explicitLocales);
+  }
+  assert.deepEqual(batchRows("Trail Atlas", 40)[0].locales, ["en-US"]);
 });

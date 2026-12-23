@@ -91,6 +91,7 @@ function Range({
   step = 5,
   disabled = false,
   describedBy,
+  tourAnchor,
 }: {
   label: string;
   value: number;
@@ -100,6 +101,7 @@ function Range({
   step?: number;
   disabled?: boolean;
   describedBy?: string;
+  tourAnchor?: string;
 }) {
   return (
     <label className="field creative-range">
@@ -108,6 +110,7 @@ function Range({
       </span>
       <input
         type="range"
+        data-tour-anchor={tourAnchor}
         min={min}
         max={max}
         step={step}
@@ -290,7 +293,7 @@ export function CreativeFields({
       </fieldset>
       {children}
       <details className="element-controls">
-        <summary>{tr("Контроль элементов")}</summary>
+        <summary data-tour-anchor="element-controls">{tr("Контроль элементов")}</summary>
         {!stubEnabled && (
           <p className="muted element-controls-lead">
             {tr(
@@ -359,6 +362,7 @@ export function CreativeFields({
           <div className="element-gamble">
             <Range
               label="Сила гембла"
+              tourAnchor="gamble-intensity"
               describedBy={gambleHintId}
               value={gamblePercent}
               disabled={busy}

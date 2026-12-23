@@ -211,7 +211,7 @@ export default function Catalog({
         >
           {type === "applications" && manage && (
             <>
-              <button onClick={() => ctx.action("import")}>
+              <button data-tour-anchor="batch-import" onClick={() => ctx.action("import")}>
                 <Upload size={15} /> {tr("Добавить списком")}
               </button>
               {tool("application", "Создать приложение")}

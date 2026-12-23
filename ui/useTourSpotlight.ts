@@ -95,13 +95,18 @@ export function useTourSpotlight(anchor: string, done: boolean, scene: string) {
         gap = 22;
       const maxLeft = width - panel.offsetWidth - margin;
       const maxTop = height - panel.offsetHeight - margin;
-      if (found && (changed || reveal)) {
-        found.scrollIntoView({
+      const frameTarget =
+        found instanceof HTMLInputElement &&
+        ["checkbox", "range"].includes(found.type)
+          ? found.closest("label") || found
+          : found;
+      if (found && frameTarget && (changed || reveal)) {
+        frameTarget.scrollIntoView({
           block: "nearest",
           inline: "nearest",
           behavior: "instant",
         });
-        const bounds = found.getBoundingClientRect();
+        const bounds = frameTarget.getBoundingClientRect();
         const top = viewport.getBoundingClientRect().top + 16;
         const bottom = width < 700 ? maxTop - gap : height - 18;
         if (bounds.bottom > bottom || bounds.top < top) {
@@ -125,8 +130,8 @@ export function useTourSpotlight(anchor: string, done: boolean, scene: string) {
       }
       let left = width < 700 ? (width - panel.offsetWidth) / 2 : maxLeft;
       let top = maxTop;
-      if (found) {
-        const rect = found.getBoundingClientRect();
+      if (frameTarget) {
+        const rect = frameTarget.getBoundingClientRect();
         Object.assign(outline.style, {
           transform:
             "translate3d(" + (rect.left - 4) + "px," + (rect.top - 4) + "px,0)",

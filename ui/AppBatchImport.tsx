@@ -1,4 +1,5 @@
 "use client";
+import { tr } from "@/lib/i18n";
 import { SceneFields } from "./SceneFields";
 import { effectiveScene, sceneSettings } from "@/lib/creative-scene";
 import { ThemeOnlyToggle } from "./BrandPreparation";
@@ -20,6 +21,51 @@ const materials = [
   { type: "icon", label: "Иконки" },
 ] as const;
 type Material = (typeof materials)[number]["type"];
+
+function BatchMaterials({
+  types, setTypes, disabled = false,
+}: {
+  types: Material[];
+  setTypes: (types: Material[]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset className="batch-materials" disabled={disabled}>
+      <legend>{tr("Что подготовить")}</legend>
+      <div className="chips">
+        {materials.map(({ type, label }) => (
+          <label key={type}>
+            <input
+              type="checkbox"
+              name={type}
+              data-tour-anchor={type === "metadata" ? "batch-text" : undefined}
+              checked={types.includes(type)}
+              onChange={() => setTypes(types.includes(type)
+                ? types.filter((value) => value !== type)
+                : [...types, type])}
+            />
+            {tr(label)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// Only the shared picker is interactive. The tour never mounts the import form.
+export function BatchPractice() {
+  const [types, setTypes] = useState<Material[]>(materials.map(({ type }) => type));
+  return (
+    <section className="tour-export panel inset">
+      <h2>{tr("Добавить приложения списком")}</h2>
+      <p>{tr("В рабочую форму можно вставить названия построчно, JSON или таблицу. Здесь уже есть два примера.")}</p>
+      <Field title="Список приложений">
+        <textarea name="sample-apps" readOnly rows={2} value={"Trail Atlas\nSummit Maps"} />
+      </Field>
+      <BatchMaterials types={types} setTypes={setTypes} />
+    </section>
+  );
+}
 
 const examplePlaceholder = `[
   {
@@ -109,7 +155,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
     );
 
   return (
-    <Modal title="Добавить приложения списком" close={close} wide>
+    <Modal title={tr("Добавить приложения списком")} close={close} wide>
       <form className="form-body batch-form" onSubmit={submit} aria-busy={!!pending}>
         <Field title="Список приложений">
           <textarea
@@ -170,24 +216,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
           {!(themeOnly && hasImages) && "Для точного поиска укажите бренд отдельно от названия приложения. "}
           <a href="/api/batch-template" download="BATCH_APP_IMPORT_AI.md">Скачать шаблон для AI</a>
         </p>
-        <fieldset className="batch-materials" disabled={!!pending}>
-          <legend>Что подготовить</legend>
-          <div className="chips">
-            {materials.map(({ type, label }) => (
-              <label key={type}>
-                <input
-                  type="checkbox"
-                  name={type}
-                  checked={types.includes(type)}
-                  onChange={() => setTypes((current) =>
-                    current.includes(type) ? current.filter((value) => value !== type) : [...current, type],
-                  )}
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <BatchMaterials types={types} setTypes={setTypes} disabled={!!pending} />
         {hasImages && <ThemeOnlyToggle enabled={themeOnly} change={setThemeOnly}
           busy={!!pending} withText={hasText} importing />}
         {showBrand && (

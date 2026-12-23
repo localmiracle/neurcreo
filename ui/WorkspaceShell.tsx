@@ -102,7 +102,7 @@ export default function WorkspaceShell({
     menuTrigger = useRef<HTMLButtonElement>(null);
   const workspace = me.orgs.find((o) => o.id === me.user.org_id);
   const tourKey = "studio-tour-v1/" + me.user.id + "/" + me.user.org_id;
-  const [tour, setTour] = useState<{ scope: string; index: number } | null>(
+  const [tour, setTour] = useState<{ scope: string; step: string } | null>(
     null,
   );
   // The shell is keyed by account. Reuse this ID for retries and Strict Mode.
@@ -112,7 +112,7 @@ export default function WorkspaceShell({
   const launch = useRef<HTMLButtonElement>(null);
   const originalScroll = useRef(0);
   const touring = tour?.scope === tourKey;
-  const steps = tourChapters;
+  const steps = tourChapters(me.user.role);
   const [tourModule, setTourModule] = useState("brands");
   const active = touring ? tourModule : currentModule;
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function WorkspaceShell({
         claimHandled.current = true;
         if (show && !openedManually.current) {
           originalScroll.current = window.scrollY;
-          setTour({ scope: tourKey, index: 0 });
+          setTour({ scope: tourKey, step: "0" });
         }
       } catch (error) {
         if (
@@ -156,18 +156,16 @@ export default function WorkspaceShell({
   function startTour() {
     openedManually.current = true;
     originalScroll.current = window.scrollY;
-    let index = 0;
+    let step = "0";
     try {
-      const saved = Number(localStorage.getItem(tourKey));
-      if (Number.isInteger(saved) && saved >= 0 && saved < steps.length)
-        index = saved;
+      step = localStorage.getItem(tourKey) || step;
     } catch {}
-    setTour({ scope: tourKey, index });
+    setTour({ scope: tourKey, step });
   }
   function moveTour(index: number) {
-    setTour({ scope: tourKey, index });
+    setTour({ scope: tourKey, step: steps[index].id });
     try {
-      localStorage.setItem(tourKey, String(index));
+      localStorage.setItem(tourKey, steps[index].id);
     } catch {}
   }
   function closeTour(finished: boolean) {
@@ -446,11 +444,15 @@ export default function WorkspaceShell({
         </div>
         {touring && (
           <WorkspaceTour
-            key={tourKey}
+            key={tourKey + "/" + me.user.role}
             origin={route}
             showSection={setTourModule}
             renderPage={renderTourPage}
-            index={tour.index}
+            steps={steps}
+            index={Math.max(
+              0,
+              steps.findIndex((s) => s.id === tour.step),
+            )}
             move={moveTour}
             close={closeTour}
           />

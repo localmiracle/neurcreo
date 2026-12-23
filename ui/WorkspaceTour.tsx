@@ -19,10 +19,12 @@ import {
 } from "lucide-react";
 import { useLoad, type Entity, type Page } from "@/lib/client";
 import { tr } from "@/lib/i18n";
+import { BatchPractice } from "./AppBatchImport";
+import { CreativeFields, useCreativeOptions } from "./CreativeFields";
 import { ExportOptions } from "./Forms";
 import {
   formatInstruction,
-  tourChapters,
+  type tourChapters,
   tourLessons,
   type TourRenderer,
 } from "./tourLessons";
@@ -30,6 +32,7 @@ import { useTourSpotlight } from "./useTourSpotlight";
 
 interface Props {
   origin: string;
+  steps: ReturnType<typeof tourChapters>;
   showSection: (section: string) => void;
   renderPage: TourRenderer;
   index: number;
@@ -37,8 +40,25 @@ interface Props {
   close: (finished: boolean) => void;
 }
 
+function CreativePractice() {
+  const options = useCreativeOptions();
+  return (
+    <section className="tour-export tour-creative panel inset">
+      <h2>{tr("Графика для листинга")}</h2>
+      <p>{tr("Учебный пример. Настройки не сохраняются.")}</p>
+      <CreativeFields
+        options={options}
+        busy={false}
+        allowSearch={false}
+        searchAvailable={false}
+      />
+    </section>
+  );
+}
+
 export default function WorkspaceTour({
   origin,
+  steps,
   showSection,
   renderPage,
   index,
@@ -60,15 +80,31 @@ export default function WorkspaceTour({
   );
   const data = result.data;
   const app = data && ("items" in data ? data.items[0] : data);
-  const lessons = tourLessons(app),
-    lesson = lessons[index];
-  const last = index === lessons.length - 1;
+  const chapter = steps[index];
+  const lesson = tourLessons(app)[chapter.id];
+  const last = index === steps.length - 1;
   const loading = !data && !result.error;
-  const chapter = tourChapters[index];
   const route = destination || lesson.route;
   const format = route === "export-options";
-  const instruction = format ? tr(formatInstruction) : lesson.instruction;
-  const anchor = format ? "export-format" : lesson.target;
+  const batch = route === "batch-options";
+  const creative = route === "creative-options";
+  const [adjusting, setAdjusting] = useState(false);
+  let instruction = lesson.instruction;
+  let anchor = lesson.target;
+  if (format) {
+    instruction = tr(formatInstruction);
+    anchor = "export-format";
+  } else if (batch) {
+    instruction = tr(
+      "Снимите галочку «Описания», чтобы подготовить только баннеры и иконки.",
+    );
+    anchor = "batch-text";
+  } else if (creative && adjusting) {
+    instruction = tr(
+      "Сдвиньте ползунок «Сила гембла» влево до 0 % или нажмите Home.",
+    );
+    anchor = "gamble-intensity";
+  }
   const scene = index + "/" + attempt + "/" + route;
   const { stage, content, card, ring, target, availability, cueKey, locate } =
     useTourSpotlight(anchor, done, scene);
@@ -78,13 +114,15 @@ export default function WorkspaceTour({
   useEffect(() => {
     const section = route.split("/")[0];
     showSection(
-      section === "application" || format
+      section === "application" || format || batch
         ? "applications"
-        : section === "brand"
-          ? "brands"
-          : section,
+        : creative
+          ? "creative"
+          : section === "brand"
+            ? "brands"
+            : section,
     );
-  }, [route, format, showSection]);
+  }, [route, format, batch, creative, showSection]);
   useLayoutEffect(() => {
     const root = dialog.current!;
     root.showModal();
@@ -101,6 +139,7 @@ export default function WorkspaceTour({
 
   function go(to: number) {
     setDone(false);
+    setAdjusting(false);
     setDestination("");
     setCorrection("");
     move(to);
@@ -121,12 +160,21 @@ export default function WorkspaceTour({
     }
   }
   function permitted(event: SyntheticEvent) {
-    if (!done && target.current?.contains(event.target as Node)) return true;
+    const input = target.current;
+    if (
+      !done &&
+      input &&
+      (input.contains(event.target as Node) ||
+        (input instanceof HTMLInputElement &&
+          input.closest("label") === event.target))
+    )
+      return true;
     event.preventDefault();
     event.stopPropagation();
     return false;
   }
   function retry() {
+    setAdjusting(false);
     setCorrection("");
     setAttempt((n) => n + 1);
   }
@@ -200,12 +248,18 @@ export default function WorkspaceTour({
           }
         }}
         onClick={(e) => {
-          if (permitted(e) && lesson.exercise.kind === "click") setDone(true);
+          if (!permitted(e)) return;
+          if (lesson.exercise.kind === "click") setDone(true);
+          if (anchor === "element-controls") setAdjusting(true);
         }}
         onChange={(e) => {
           if (!permitted(e)) return;
-          if (e.target instanceof HTMLInputElement && e.target.value.trim())
-            setCorrection("");
+          if (e.target instanceof HTMLInputElement) {
+            if (e.target.value.trim()) setCorrection("");
+            if (batch && !e.target.checked) setDone(true);
+            if (anchor === "gamble-intensity" && e.target.valueAsNumber === 0)
+              setDone(true);
+          }
           if (!(e.target instanceof HTMLSelectElement)) return;
           const expected = format
             ? "json"
@@ -237,7 +291,11 @@ export default function WorkspaceTour({
       >
         <div className="content tour-content" ref={content} key={scene}>
           {!loading &&
-            (format ? (
+            (batch ? (
+              <BatchPractice />
+            ) : creative ? (
+              <CreativePractice />
+            ) : format ? (
               <section className="tour-export panel inset">
                 <FileArchive size={22} aria-hidden />
                 <h2>{tr("Параметры экспорта")}</h2>
@@ -249,6 +307,12 @@ export default function WorkspaceTour({
                 route,
                 navigate,
                 (mode) => {
+                  if (
+                    !done &&
+                    mode === "import" &&
+                    lesson.exercise.kind === "batch"
+                  )
+                    setDestination("batch-options");
                   if (
                     !done &&
                     mode === "exports" &&
@@ -283,9 +347,9 @@ export default function WorkspaceTour({
           </button>
         </div>
         <div className="tour-progress" aria-hidden>
-          {tourChapters.map((s, i) => (
+          {steps.map((s, i) => (
             <i
-              key={s}
+              key={s.id}
               className={
                 i < index || (i === index && complete)
                   ? "passed"
@@ -297,7 +361,7 @@ export default function WorkspaceTour({
           ))}
         </div>
         <div className="tour-copy">
-          <h2 key={index}>{tr(chapter)}</h2>
+          <h2 key={index}>{tr(chapter.title)}</h2>
           {complete && (
             <strong className="tour-confirm">
               <Check size={15} />
@@ -316,16 +380,17 @@ export default function WorkspaceTour({
         <div className="tour-actions">
           <label className="tour-jump">
             <span aria-hidden>
-              {index + 1} / {lessons.length} <ChevronDown size={13} />
+              {index + 1} / {steps.length} <ChevronDown size={13} />
             </span>
             <select
+              name="tour-step"
               value={index}
               aria-label={tr("Перейти к шагу")}
               onChange={(e) => go(Number(e.target.value))}
             >
-              {tourChapters.map((s, i) => (
-                <option key={s} value={i}>
-                  {i + 1}. {tr(s)}
+              {steps.map((s, i) => (
+                <option key={s.id} value={i}>
+                  {i + 1}. {tr(s.title)}
                 </option>
               ))}
             </select>

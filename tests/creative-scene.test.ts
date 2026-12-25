@@ -1,4 +1,5 @@
 import test from "node:test";
+import { importBrandCount } from "../lib/batch-preview";
 import assert from "node:assert/strict";
 import {
   countries,
@@ -11,6 +12,7 @@ import {
   sceneForApp,
   sceneSchema,
   sceneSettings,
+  sharedStyleDefault,
 } from "../lib/creative-scene";
 import { sceneBrief, type SceneContext } from "../server/creative-scene";
 
@@ -52,6 +54,24 @@ test("Автоподбор для 40 приложений держит пали�
   assert.equal(
     sceneBrief({ ...base, appIndex: 1 }, "icon", 0, true)?.finish,
     banners[1].finish,
+  );
+  assert.notEqual(
+    sceneBrief(
+      { ...base, mixedBrands: true, brandIndex: 1 },
+      "icon",
+      0,
+      true,
+    )?.finish,
+    banners[0].finish,
+  );
+  assert.equal(
+    sceneBrief(
+      { ...base, mixedBrands: true, brandIndex: 0, appIndex: 4 },
+      "icon",
+      0,
+      true,
+    )?.finish,
+    banners[0].finish,
   );
   assert.notEqual(
     sceneBrief(base, "icon", 0, true)?.composition,
@@ -281,4 +301,43 @@ test("Неизвестный бренд · автоподбор для пары 
       assert.doesNotMatch(JSON.stringify(hidden), expected);
     }
   }
+});
+
+test("Счётчик брендов в списке отличает одну марку от разных", () => {
+  assert.equal(sharedStyleDefault(1), true);
+  assert.equal(sharedStyleDefault(2), false);
+  assert.equal(importBrandCount(""), 0);
+  assert.equal(importBrandCount("Winpkr: Karak Blaze\nK9bet: Nile"), 2);
+  assert.equal(
+    importBrandCount("Winpkr: Karak Blaze\nWinpkr: Nile Crown"),
+    2,
+  );
+  assert.equal(
+    importBrandCount(
+      JSON.stringify([
+        { name: "Winpkr: Karak Blaze", brand: "Winpkr" },
+        { name: "Winpkr: Nile Crown", brand: "Winpkr" },
+      ]),
+    ),
+    1,
+  );
+  assert.equal(
+    importBrandCount(
+      JSON.stringify([
+        { name: "Winpkr: Karak Blaze", brand: "Winpkr" },
+        { name: "K9bet: Nile", brand: "K9bet" },
+      ]),
+    ),
+    2,
+  );
+  assert.equal(importBrandCount("Winpkr\nK9bet", "Shared"), 1);
+  assert.equal(importBrandCount('name,brand\n"One, Inc",Tiger\nTwo,tiger'), 1);
+  assert.equal(importBrandCount("Название\tБренд\nOne\tTiger\nTwo\t"), 2);
+  assert.equal(importBrandCount("name;brand\nA;One\nB;Two", "Shared"), 2);
+  const list = JSON.stringify({ apps: [
+    { appName: "A", assignedBrand: "Tiger" }, { title: "B" },
+  ] });
+  assert.equal(importBrandCount(list, "Tiger"), 1);
+  assert.equal(importBrandCount(list, "Other"), 2);
+  assert.equal(importBrandCount("[{"), 0);
 });

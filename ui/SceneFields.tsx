@@ -54,6 +54,7 @@ export function SceneFields({
   controls = {},
   mockup = false,
   paired = false,
+  mixedBrands = false,
 }: {
   value: Scene;
   apps?: { id: string; name: string; package?: string }[];
@@ -63,6 +64,7 @@ export function SceneFields({
   controls?: Record<string, string>;
   mockup?: boolean;
   paired?: boolean;
+  mixedBrands?: boolean;
 }) {
   const locale = uiLocale();
   const t = (ru: string, en: string) => (locale === "ru" ? ru : en);
@@ -104,6 +106,19 @@ export function SceneFields({
     : chosen.length
       ? chosen.map(label).join(", ")
       : t("Автоподбор", "Automatic selection");
+  const paletteHint = !batch
+    ? t("Фирменные цвета и референсы в приоритете.", "Brand colors and references take priority.")
+    : value.style !== "auto"
+      ? t("Выбранная палитра применяется ко всей партии.", "The selected palette applies to the whole batch.")
+      : mixedBrands
+        ? t(
+            "Разные бренды получают свою палитру, если фирменный стиль не найден.",
+            "Different brands get their own palette when no brand style is found.",
+          )
+        : t(
+            "Автоподбор меняет сюжет для каждого приложения. Фирменные цвета в приоритете.",
+            "Auto varies scenes across apps. Brand colors take priority.",
+          );
   const group = (title: string, items: readonly Motif[]) => (
     <fieldset className="scene-group" aria-describedby={hint}>
       <legend>{title}</legend>
@@ -189,7 +204,7 @@ export function SceneFields({
               : t("Сбросить", "Reset")}
           </button>
         </div>
-        {batch && value.style === "auto" && (
+        {batch && value.style === "auto" && !mixedBrands && (
           <label className="check">
             <input
               type="checkbox"
@@ -200,17 +215,7 @@ export function SceneFields({
             {t("Единый стиль для партии", "One style for the batch")}
           </label>
         )}
-        <span className="muted">
-          {batch
-            ? t(
-                "Автоподбор меняет сюжет для каждого приложения. Фирменные цвета в приоритете.",
-                "Auto varies scenes across apps. Brand colors take priority.",
-              )
-            : t(
-                "Фирменные цвета и референсы в приоритете.",
-                "Brand colors and references take priority.",
-              )}
-        </span>
+        <span className="muted">{paletteHint}</span>
         {(apps.length > 1 || customized > 0) && (
           <>
             <label className="field">

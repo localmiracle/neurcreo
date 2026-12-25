@@ -1,6 +1,6 @@
 import { brandPlan, direction, displayBrand, elementInstructions, type Preparation } from "./brand-direction";
 import { sceneBrief, type SceneContext } from "./creative-scene";
-import { effectiveScene, gambleIntensity, sceneForApp } from "../lib/creative-scene";
+import { effectiveScene, gambleIntensity, sceneForApp, sceneSettings, sharedStyleDefault } from "../lib/creative-scene";
 import { normalizeThemeOnly, verifiedTheme, themeOnlyBrief } from "./theme-only";
 import { recoveryFor } from "./image-failures";
 import { researchBrand } from "./brand-search";
@@ -120,18 +120,34 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
   const needsImages = x.types.some(kind =>
     !["metadata","quality","nlp","embedding","intent-analysis","visual-check","mockup"].includes(kind));
   const useAuto = needsImages && x.useBrandRefs && !x.refs.length;
+  const appIds = [...new Set(x.apps)];
+  // Keep the first-seen order for palette selection. Reuse each scoped, locked row.
+  const apps = [];
+  const brandIndices = new Map<string, number>();
+  for (const appId of appIds) {
+    const app = await application(t, a, appId, true);
+    apps.push(app);
+    if (!brandIndices.has(app.brand_id)) brandIndices.set(app.brand_id, brandIndices.size);
+  }
+  const mixedBrands = !sharedStyleDefault(brandIndices.size);
+  if (!x.themeOnly && !stubEnabled && needsImages) {
+    if (!x.scene) x.scene = effectiveScene(sceneSettings(), x.elements, x.types.includes("mockup"), appIds);
+    if (mixedBrands) x.scene.shared = false;
+  }
   let n = 0;
-  for (const [appIndex,appId] of [...new Set(x.apps)].entries()) {
+  for (const [appIndex, app] of apps.entries()) {
+    const appId = app.id;
     const sceneContext: SceneContext = {
       settings: x.scene ? sceneForApp(x.scene, appId) : undefined,
       seed: parseInt(x.requestKey.slice(0, 8), 16), appIndex,
+      brandIndex: brandIndices.get(app.brand_id),
+      mixedBrands,
       types: x.types, controls: x.elements,
       customObjects: !!x.objectDetails && !!x.elements["Объекты"] && x.elements["Объекты"] !== "auto",
       gamblePercent,
     };
     const customSubject = !!(sceneContext.settings?.minimal || sceneContext.settings?.motifs.length || sceneContext.customObjects);
-    const app = await application(t, a, appId, true),
-      b = await brand(t, a, app.brand_id);
+    const b = await brand(t, a, app.brand_id);
     const addedLocales = requestedLocales.filter((code) => !app.locales.includes(code));
     if (addedLocales.length) {
       const languages = [...app.locales, ...addedLocales];
@@ -573,7 +589,7 @@ export async function enqueue(t: Tx, a: Actor, raw: unknown) {
             imageQuality:visual ? imageQuality(x.provider,model) : undefined,
             expectedWebLogoHash:x.expectedWebLogoHash,
             addIndexedLogo:addIndexedLogo ? true : undefined,
-            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 7 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
+            variant:plan ? i : undefined, brandId: b.id, brandVersion: b.version, maskKey: visual ? maskKey : undefined, analysisSource: analysis ? refRows[0].id : null, source: x.source, field: x.field, baseListing: text && x.field !== "all" ? exact?.payload : undefined, materialId: embedding || intent || visualCheck ? source?.id : exact?.id, review: x.review, promptVersion: themeOnly ? 5 : visual ? 8 : text ? 3 : 1, description, disclaimer: disclaimer || undefined, documents: brandOnly || themeOnly ? [] : docs.map((d) => [d.id, d.version]), reserveUSD: kind === "nlp" ? available.find((p) => p.provider === "nlp")?.reserveUSD : cap.reserveUSD, rates: [cap.inputPrice, cap.outputPrice] })}) returning id`;
           if (text)
             generated.set(loc, [...(generated.get(loc) || []), created.id]);
         }

@@ -107,6 +107,9 @@ export function sceneSettings(input?: unknown): Scene {
   const parsed = sceneSchema.safeParse(input);
   return parsed.success ? parsed.data : sceneSchema.parse({});
 }
+export function sharedStyleDefault(distinctBrands: number) {
+  return distinctBrands <= 1;
+}
 export function isSubject(motif: Motif) {
   return subjects.some((s) => s === motif);
 }

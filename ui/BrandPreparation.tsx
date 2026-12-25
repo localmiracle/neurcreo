@@ -92,12 +92,17 @@ export function BrandOrigin({ value, themeOnly }: { value: unknown; themeOnly?: 
       : logo
         ? "Логотип из поиска"
         : "Стиль из поиска",
-    fallback: "Дизайн по названию и сюжету",
+    fallback: "Дизайн по названию: фирменный стиль не найден",
   }[mode];
   if (!label) return null;
   return (
     <div className="brand-note">
       <strong>{tr(label)}</strong>
+      {mode === "fallback" && (
+        <span className="muted">
+          {tr("Ползунок соответствия бренду здесь не восстанавливает официальный стиль.")}
+        </span>
+      )}
       {reason && <span className="muted">{tr(reasons[reason])}</span>}
       {sources?.map((href, index) => {
         if (!URL.canParse(href) || new URL(href).protocol !== "https:")

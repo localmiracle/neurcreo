@@ -147,8 +147,8 @@ export function guideTopics(locale: UiLocale): GuideTopic[] {
         [
           t("Оформление по бренду", "Brand artwork"),
           t(
-            "Выключите обе заглушки. «Соответствие стилю бренда» по умолчанию равно 65 %. При 100 % стиль получает строгий приоритет. Проверьте надпись и логотип на готовой картинке.",
-            "Turn off both placeholder modes. Brand style strength defaults to 65%. At 100%, the model prioritizes the brand style. Check the spelling and logo in the result.",
+            "Выключите обе заглушки. «Соответствие стилю бренда» по умолчанию равно 65 %. При 100 % найденный стиль получает строгий приоритет. Если бренд не найден, результат помечается как дизайн по названию. Проверьте надпись и логотип на готовой картинке.",
+            "Turn off both placeholder modes. Brand style strength defaults to 65%. At 100%, a found brand style takes strict priority. If the brand is not found, the result is marked as name-only design. Check the spelling and logo in the result.",
           ),
         ],
         [
@@ -207,8 +207,8 @@ export function guideTopics(locale: UiLocale): GuideTopic[] {
         [
           t("Единый стиль для партии", "One style for the batch"),
           t(
-            "Задайте общую палитру и свет. Автоподбор может менять композиции между приложениями. Фирменные цвета остаются в приоритете.",
-            "Set a shared palette and lighting. Automatic selection can vary compositions between apps, while brand colors retain priority.",
+            "Для приложений одного бренда задайте общую палитру и свет. Разные бренды в партии получают свою палитру, если фирменный стиль не найден. Фирменные цвета остаются в приоритете.",
+            "For apps of one brand, set a shared palette and lighting. Different brands in a batch get their own palette when no brand style is found. Brand colors retain priority.",
           ),
         ],
       ],

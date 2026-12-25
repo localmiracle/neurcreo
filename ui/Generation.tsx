@@ -187,6 +187,8 @@ export default function Generation({
     (!types.includes("nlp") ||
       ctx.me.capabilities.some((p) => p.provider === "nlp" && p.connected));
   const selectedApps = (app ? [app] : options).filter((row) => ids.includes(row.id));
+  const mixedBrands =
+    new Set(selectedApps.map((row) => row.brand_id).filter(Boolean)).size > 1;
   const commonLocales = selectedApps.length === ids.length
     ? (selectedApps[0]?.locales || []).filter((code) =>
         selectedApps.every((row) => row.locales.includes(code)),
@@ -709,7 +711,7 @@ export default function Generation({
           </CreativeFields>
         )}
         {sceneOptions && <SceneFields value={sceneOptions} change={setScene}
-          batch={batch} apps={batch ? selectedApps : []} busy={busy} paired={paired} mockup={mockup} controls={aiVisual ? controls : {}} />}
+          batch={batch} apps={batch ? selectedApps : []} busy={busy} paired={paired} mockup={mockup} mixedBrands={mixedBrands} controls={aiVisual ? controls : {}} />}
         {source && aiVisual && provider === "openai" && cap?.masks && (
           <MaskCanvas source={source} select={setMask} />
         )}

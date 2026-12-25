@@ -85,7 +85,7 @@ export async function jobDetails(t: Tx, actor: Actor, job: string, editing: bool
   // One mockup task produces a whole set, while result_id points at the first slide.
   const images = await t`select m.id,m.app_id,m.kind,m.name,m.version,
       m.payload->>'mime' mime,ap.name app,ap.package,coalesce(m.payload#>>'{carousel,position}', '0')::int as position,
-      m.created_at
+      m.payload->'preparation' preparation, m.created_at
     from tasks k
     join visible_materials m on m.org_id=${org} and m.app_id=k.app_id and
       (m.id=k.result_id or (k.kind='mockup' and m.kind='mockup' and m.payload#>>'{carousel,id}'=k.id::text))

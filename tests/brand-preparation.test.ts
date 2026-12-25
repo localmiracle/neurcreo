@@ -50,6 +50,12 @@ test("Публичное имя из карточки без темы и обя�
     brandPlan({ ...x, name: "https://url.example/a" }).reason,
     "invalid",
   );
+  assert.equal(brandPlan({ ...x, name: "10s.bet" }).mode, "search");
+  assert.match(
+    direction(brandPlan({ ...x, search: false }), "icon", 100, {}, false)
+      .fidelity,
+    /official brand mark and palette were not found/,
+  );
   const plan = brandPlan({ ...x, model: undefined });
   const brief = direction(plan, "icon", 100, {}, false);
   assert.match(brief.mark, /75%/);

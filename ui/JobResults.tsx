@@ -6,6 +6,7 @@ import { archiveNames, creativeFiles, downloadCreatives, type CreativeFile } fro
 import { tr } from "@/lib/i18n";
 import { isTemporaryPackage } from "@/lib/listing-options";
 import Generation from "./Generation";
+import { BrandOrigin } from "./BrandPreparation";
 import { Loading, Modal } from "./common";
 
 export type JobAction = {
@@ -139,6 +140,7 @@ function Preview({ items, initial, close }: { items: Items; initial?: string; cl
           {count > 1 && <button aria-label={tr("Следующее изображение")} onClick={() => move(1)}><ChevronRight size={18}/></button>}
           <a className="button" aria-label={tr("Скачать изображение")} href={fileUrl(item.id)} download={item.file}><Download size={17}/></a>
         </div>
+        <BrandOrigin value={item.preparation} />
       </div>
     </Modal>
   );

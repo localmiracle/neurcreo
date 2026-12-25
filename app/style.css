@@ -2325,6 +2325,12 @@ details.listing-preview:not([open]) summary {
 .job-viewer {
   touch-action: pan-y pinch-zoom;
 }
+.job-viewer .brand-note {
+  --muted: #bdbdbd;
+  width: min(100%, 560px);
+  color: #ddd;
+}
+.job-viewer .brand-note a:focus-visible { outline-color: #fff; }
 .viewer-controls {
   display: flex;
   align-items: center;
@@ -2339,6 +2345,7 @@ details.listing-preview:not([open]) summary {
   font-size: 13px;
 }
 .viewer-controls > span > span {
+  text-wrap: balance;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

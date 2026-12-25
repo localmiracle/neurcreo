@@ -150,6 +150,8 @@ export type SceneContext = {
   settings?: Scene;
   seed: number;
   appIndex: number;
+  brandIndex?: number;
+  mixedBrands?: boolean;
   types: string[];
   controls: Record<string, string>;
   customObjects: boolean;
@@ -188,7 +190,12 @@ export function sceneBrief(
         ? finishes[s.style]
         : fallback
           ? styles[
-              (Math.floor(seed / 17) + (s.shared ? 0 : appIndex)) %
+              (Math.floor(seed / 17) +
+                (c.mixedBrands
+                  ? (c.brandIndex ?? appIndex)
+                  : s.shared
+                    ? 0
+                    : appIndex)) %
                 styles.length
             ]
           : undefined;

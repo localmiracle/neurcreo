@@ -5,6 +5,7 @@ export type CreativeFile = {
   package: string;
   name: string;
   mime: string;
+  preparation?: unknown;
 };
 const folders: Record<string,string> = {
   icon: "Иконки", banner: "Баннеры", mockup: "Мокапы", screenshot: "Скриншоты",

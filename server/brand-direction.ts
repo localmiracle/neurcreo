@@ -96,9 +96,10 @@ export function brandPlan(input: {
   if (!search) return { mode: "fallback", name, reason: "disabled" };
   if (!model) return { mode: "fallback", name, reason: "unavailable" };
   // Only short public names are sent to the search provider.
+  // Brand names such as 10s.bet stay searchable; full URLs do not.
   if (
     !/^[\p{L}\p{M}\p{N} &'’._+():-]{2,90}$/u.test(name) ||
-    /(?:https?:|www\.|\.[a-z]{2,}(?:\s|$))/i.test(name)
+    /(?:https?:|www\.|\/)/i.test(name)
   )
     return { mode: "fallback", name, reason: "invalid" };
   return { mode: "search", name, model };
@@ -158,11 +159,17 @@ export function direction(
       "The brand is the subject. Never derive scenery, activities, or artwork from a product subtitle, listing, draft theme or package name. Follow explicit element exclusions over decorative suggestions.",
     fidelity: !logo
       ? "Use the permitted style only. No logo, wordmark or brand lettering."
-      : strength === 100
-        ? "Strict brand fidelity. Match the available mark, proportions, palette and typography. Only the supporting composition may change. The brand is the main focal point."
-        : "Match the supplied brand identity at " +
-          strength +
-          "/100. Vary supporting art, never misspell or abbreviate the name.",
+      : fallback
+        ? strength === 100
+          ? "The official brand mark and palette were not found. Keep the generated wordmark large, exact and fully legible. Do not claim an official logo or copy an unknown brand style."
+          : "The official brand mark and palette were not found. Design from the brand name at " +
+            strength +
+            "/100. Do not claim an official logo."
+        : strength === 100
+          ? "Strict brand fidelity. Match the available mark, proportions, palette and typography. Only the supporting composition may change. The brand is the main focal point."
+          : "Match the supplied brand identity at " +
+            strength +
+            "/100. Vary supporting art, never misspell or abbreviate the name.",
     mark: !logo
       ? "Omit all brand marks and wordmarks."
       : [

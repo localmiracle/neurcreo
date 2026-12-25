@@ -187,6 +187,11 @@ export function CreativeFields({
           step={1}
           change={(strength) => update({ strength })}
         />
+        <p className="muted">
+          {tr(
+            "100 % действует, только если найден фирменный стиль, референс или подтверждённый поиск. Иначе студия рисует дизайн по названию.",
+          )}
+        </p>
         <Field title="Язык текста на креативе">
           <select
             value={hideCopy ? "none" : creativeTextLocale}

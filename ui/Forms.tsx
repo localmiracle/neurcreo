@@ -54,7 +54,7 @@ export function SelectEntity({
   defaultLabel?: string;
   required?: boolean;
   blank?: string;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: string, label: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -78,7 +78,7 @@ export function SelectEntity({
         onChange={(e) => {
           const id = e.target.value;
           setPicked({ id, label: e.target.selectedOptions[0].text });
-          onSelect?.(id);
+          onSelect?.(id, e.target.selectedOptions[0].text);
         }}
         value={value}
         required={required}

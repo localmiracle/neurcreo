@@ -1229,7 +1229,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
       assert.equal(row.status,"completed");
       assert.equal(row.input.preparation.mode,"web");
       assert.equal(row.payload.preparation.mode,"web");
-      assert.equal(row.input.promptVersion,7);
+      assert.equal(row.input.promptVersion,8);
       const art=JSON.parse(row.input.prompt).artDirection;
       assert.equal(art.finish,undefined);
       assert.match(art.subject,/gift box/);
@@ -1256,6 +1256,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
     assert.equal(task.input.preparation.reason,"disabled");
     const fallback=imagePrompts.at(-1)!;
     assert.match(fallback,/75%/);
+    assert.match(fallback,/official brand mark and palette were not found/);
     assert.match(fallback,/Never add gaming machines/);
     const fallbackBrief=JSON.parse(task.input.prompt);
     assert.equal(fallbackBrief.artDirection.subject,undefined);
@@ -1267,7 +1268,7 @@ test("KG999 · сначала поиск, затем иконка и банне�
   } finally {globalThis.fetch=savedFetch;}
 });
 
-test("Неподтверждённый поиск включает общий стиль и разные сюжеты в worker", async () => {
+test("Неподтверждённый поиск даёт разным брендам свою палитру и разные сюжеты", async () => {
   const savedFetch = globalThis.fetch;
   const calls:string[] = [];
   try {
@@ -1306,7 +1307,7 @@ test("Неподтверждённый поиск включает общий с
         banners.add(art.composition);
       }else assert.equal(art.accent,undefined);
     }
-    assert.equal(finishes.size,1);
+    assert.equal(finishes.size,2);
     assert.equal(banners.size,2);
   } finally {globalThis.fetch=savedFetch;}
 });

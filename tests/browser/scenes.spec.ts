@@ -466,6 +466,34 @@ test("Общие параметры изображений из списка п�
   await expect(power).toHaveValue("0");
   await expect(search).toBeVisible();
   await expect(dialog.locator(".scene-options")).toBeVisible();
+  await dialog.locator(".scene-options summary").click();
+  await expect(
+    dialog.getByText(
+      "Разные бренды получают свою палитру, если фирменный стиль не найден.",
+    ),
+  ).toBeVisible();
+  const sameStyle = check(/Единый стиль для партии/);
+  await expect(sameStyle).toHaveCount(0);
+  await review(page, "mixed-brands");
+  const palette = dialog.locator('[name="sceneStyle"]');
+  await palette.selectOption("amber");
+  await expect(dialog.getByText("Выбранная палитра применяется ко всей партии.")).toBeVisible();
+  await palette.selectOption("auto");
+  await dialog.locator(".batch-advanced summary").click();
+  const common = dialog.locator('select[name="brand_id"]');
+  await common.selectOption({ label: "KG999" });
+  await expect(sameStyle).toHaveCount(0);
+  await list.fill('name,brand\n"One, Inc",KG999\nTwo,');
+  await expect(sameStyle).toBeChecked();
+  await common.selectOption("");
+  await expect(sameStyle).toHaveCount(0);
+  await list.fill(data);
+  await dialog.locator(".batch-advanced summary").click();
+  await expect(
+    dialog.getByText(
+      "100 % действует, только если найден фирменный стиль, референс или подтверждённый поиск. Иначе студия рисует дизайн по названию.",
+    ),
+  ).toBeVisible();
   await dialog.getByText("Контроль элементов", { exact: true }).click();
   const gamble = slider(/Сила гембла/);
   await expect(gamble).toHaveValue("50");

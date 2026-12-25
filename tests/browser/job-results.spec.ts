@@ -124,6 +124,8 @@ test("Результаты пакета, выбор приложения, ZIP и
   await dialog.getByRole("button",{name:"Предыдущее изображение"}).click();
   await expect.poll(imageId).toBe(originalId);
   await viewer.locator("img").evaluate((img:HTMLImageElement)=>img.decode());
+  await expect(viewer.locator(".brand-note")).toContainText("Дизайн по названию: фирменный стиль не найден");
+  await expect(viewer.locator(".brand-note")).toContainText("Поиск недоступен");
   await capture("preview-list",dialog);
   await viewer.dispatchEvent("touchstart",{touches:[{identifier:1,clientX:240,clientY:100}]});
   await viewer.dispatchEvent("touchend",{changedTouches:[{identifier:1,clientX:56,clientY:102}]});

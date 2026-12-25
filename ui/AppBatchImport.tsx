@@ -1,11 +1,12 @@
 "use client";
 import { tr } from "@/lib/i18n";
 import { SceneFields } from "./SceneFields";
+import { importBrandCount } from "@/lib/batch-preview";
 import { effectiveScene, sceneSettings } from "@/lib/creative-scene";
 import { ThemeOnlyToggle } from "./BrandPreparation";
 import { CreativeFields, useCreativeOptions } from "./CreativeFields";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Upload } from "lucide-react";
 import { api, nav, type Context, type Entity } from "@/lib/client";
 import { Field, Modal } from "./common";
@@ -83,6 +84,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
   const [themeOnly, setThemeOnly] = useState(false);
   const creative = useCreativeOptions();
   const [input, setInput] = useState("");
+  const [assignedBrand, setAssignedBrand] = useState("");
   const [fileName, setFileName] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -93,6 +95,10 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
   const hasText = types.includes("metadata");
   const hasImages = types.some((type) => type !== "metadata");
   const showBrand = hasImages && !themeOnly;
+  const mixedBrands = useMemo(
+    () => importBrandCount(input, assignedBrand) > 1,
+    [input, assignedBrand],
+  );
   const sceneOptions = showBrand && !creative.stubEnabled
     ? effectiveScene(scene, creative.controls, false) : undefined;
   const imageOptions = hasImages && themeOnly ? { themeOnly: true, searchBrand: false }
@@ -224,7 +230,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
             searchAvailable={ctx.me.capabilities.some(c=>c.provider==="openai" && c.text)} />
         )}
         {sceneOptions && <SceneFields value={sceneOptions} change={setScene} batch busy={!!pending} controls={creative.controls}
-          paired={types.includes("icon") && types.includes("banner")} />}
+          mixedBrands={mixedBrands} paired={types.includes("icon") && types.includes("banner")} />}
         {hasText && <DescriptionFields value={description} change={setDescription}/>}
         <LocalePicker
           title="Языки карточек и описаний"
@@ -256,7 +262,7 @@ export default function AppBatchImport({ ctx, close }: { ctx: Context; close: ()
           </p>
           <fieldset disabled={!!pending}>
             <Field title="Общий бренд">
-              <SelectEntity type="brands" name="brand_id" required={false} blank="Определить по списку" />
+              <SelectEntity type="brands" name="brand_id" required={false} blank="Определить по списку" onSelect={(id, label) => setAssignedBrand(id ? label : "")} />
             </Field>
           </fieldset>
           <div className="actions">
